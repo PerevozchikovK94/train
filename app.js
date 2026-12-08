@@ -2777,7 +2777,8 @@ function weekListHTML(wk, week, effs, ti) {
   };
   for (let i = 0; i < 7; i++) {
     const date = addDays(parseYmd(wk), i);
-    const sess = effs.filter(s => s.day === i && s.status !== 'dropped').sort((a, b) => (a.start ?? 0) - (b.start ?? 0)); // removed = gone, no «убрано» row
+    // Removed and skipped sessions aren't shown: the day lists what's planned and what was done (skips still count in the stats)
+    const sess = effs.filter(s => s.day === i && s.status !== 'dropped' && s.status !== 'skipped').sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
     const ex = extras(wk, week).filter(a => a.start.slice(0, 10) === ymd(date));
     if (week.history && !ex.length) continue;
     const away = (week.away || []).includes(i), sick = (week.sick || []).includes(i);

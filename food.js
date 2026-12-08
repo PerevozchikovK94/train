@@ -265,20 +265,27 @@
         <p class="hint tday-bed">${esc(bedtime())}</p></section>`;
     }
     // sleep and stress
-    // Garmin counts only once nights accumulate (3+ of the last 7): a watch worn just for training shows nothing here
-    if (w && (w.sleepMin || w.sleepScore != null) && (W.source !== 'garmin' || W.enough)) {
-      const hv = avg('hrv'), rh = avg('rhr'), dHrv = hv && w.hrv ? Math.round((w.hrv / hv - 1) * 100) : null;
-      const low = (w.readiness != null && w.readiness < 70) || (dHrv != null && dHrv <= -15);
-      h += `<section class="card tday-sleep"><div class="tday-eyebrow">${L('Сон', 'Sleep')}${w.bed ? ` · ${hhmm(w.bed)}–${hhmm(w.wake)}` : ''}${W.source === 'garmin' ? ' · Garmin' : ''}</div>
-        <div class="tday-big"><b>${w.sleepMin ? durHM(w.sleepMin) : '—'}</b>${w.sleepScore != null ? `<span class="muted">${L('оценка', 'score')} ${w.sleepScore}</span>` : ''}</div>
+    // With Garmin (no Oura) the night may not be synced yet in the morning: show the latest night of the last two days.
+    // Whoever has Garmin never gets «Подключи Oura» — that card is only for people with neither.
+    const garmin = W?.source === 'garmin' || (!TrainApp.cloud.me?.oura?.linked && TrainApp.cloud.me?.garmin?.linked);
+    const hasNight = x => x && (x.sleepMin || x.sleepScore != null);
+    const n = hasNight(w) ? w : garmin ? days.slice().reverse().find(x => x.date >= ymd(addDays(parseYmd(date), -1)) && x.date <= date && hasNight(x)) : null;
+    if (n) {
+      const ago = n.date !== date ? L(' · вчера', ' · yesterday') : '';
+      const hv = avg('hrv'), rh = avg('rhr'), dHrv = hv && n.hrv ? Math.round((n.hrv / hv - 1) * 100) : null;
+      const low = (n.readiness != null && n.readiness < 70) || (dHrv != null && dHrv <= -15);
+      h += `<section class="card tday-sleep"><div class="tday-eyebrow">${L('Сон', 'Sleep')}${n.bed ? ` · ${hhmm(n.bed)}–${hhmm(n.wake)}` : ''}${garmin ? ' · Garmin' : ''}${ago}</div>
+        <div class="tday-big"><b>${n.sleepMin ? durHM(n.sleepMin) : '—'}</b>${n.sleepScore != null ? `<span class="muted">${L('оценка', 'score')} ${n.sleepScore}</span>` : ''}</div>
         <div class="tday-stats">
-          ${w.readiness != null ? `<div><span class="muted">${L('Готовность', 'Readiness')}</span><b class="num">${w.readiness}</b></div>` : ''}
-          ${w.hrv != null ? `<div><span class="muted">HRV</span><b class="num">${w.hrv}</b>${dHrv != null ? `<span class="${dHrv < -10 ? 'down' : dHrv > 5 ? 'up' : 'muted'}">${dHrv > 0 ? '+' : ''}${dHrv}% ${L('к 2 нед.', 'vs 2 wk')}</span>` : ''}</div>` : ''}
-          ${w.rhr != null ? `<div><span class="muted">${L('Пульс покоя', 'Resting HR')}</span><b class="num">${w.rhr}</b>${rh ? `<span class="muted">${L('обычно', 'usually')} ${Math.round(rh)}</span>` : ''}</div>` : ''}
-          ${w.stressMin != null ? `<div><span class="muted">${L('Стресс днём', 'Daytime stress')}</span><b class="num">${fDur(w.stressMin)}</b>${w.recoveryMin != null ? `<span class="muted">${L('восст.', 'recovery')} ${fDur(w.recoveryMin)}</span>` : ''}</div>` : ''}
-          ${w.bodyBattery != null ? `<div><span class="muted">Body Battery</span><b class="num">${w.bodyBattery}</b><span class="muted">${L('утром', 'at wake')}</span></div>` : ''}
+          ${n.readiness != null ? `<div><span class="muted">${L('Готовность', 'Readiness')}</span><b class="num">${n.readiness}</b></div>` : ''}
+          ${n.hrv != null ? `<div><span class="muted">HRV</span><b class="num">${n.hrv}</b>${dHrv != null ? `<span class="${dHrv < -10 ? 'down' : dHrv > 5 ? 'up' : 'muted'}">${dHrv > 0 ? '+' : ''}${dHrv}% ${L('к 2 нед.', 'vs 2 wk')}</span>` : ''}</div>` : ''}
+          ${n.rhr != null ? `<div><span class="muted">${L('Пульс покоя', 'Resting HR')}</span><b class="num">${n.rhr}</b>${rh ? `<span class="muted">${L('обычно', 'usually')} ${Math.round(rh)}</span>` : ''}</div>` : ''}
+          ${n.stressMin != null ? `<div><span class="muted">${L('Стресс днём', 'Daytime stress')}</span><b class="num">${fDur(n.stressMin)}</b>${n.recoveryMin != null ? `<span class="muted">${L('восст.', 'recovery')} ${fDur(n.recoveryMin)}</span>` : ''}</div>` : ''}
+          ${n.bodyBattery != null ? `<div><span class="muted">Body Battery</span><b class="num">${n.bodyBattery}</b><span class="muted">${L('утром', 'at wake')}</span></div>` : ''}
         </div>
         ${low ? `<p class="tday-warn">${L('Восстановление ниже обычного. Если сегодня тяжёлая — можно облегчить: держи пульс в «Лёгком» или сократи на треть.', 'Recovery is below usual. If today is a hard one, ease it: keep HR in Easy or cut it by a third.')}</p>` : ''}</section>`;
+    } else if (garmin) {
+      h += `<section class="card tday-sleep"><div class="tday-eyebrow">${L('Сон · Garmin', 'Sleep · Garmin')}</div><p class="hint">${!W ? L('Загружаю данные часов…', 'Loading your watch data…') : W.error ? L('Garmin не ответил — попробую позже.', 'Garmin didn’t answer — will retry.') : L('Данных за эту ночь ещё нет — синхронизируй часы в Garmin Connect.', 'No data for last night yet — sync the watch in Garmin Connect.')}</p></section>`;
     } else if (TrainApp.cloud.me?.oura?.linked) {
       h += `<section class="card tday-sleep"><div class="tday-eyebrow">${L('Сон', 'Sleep')}</div><p class="hint">${W?.error ? L('Oura не ответила — попробую позже.', 'Oura didn’t answer — will retry.') : L('Данных за эту ночь ещё нет — открой приложение Oura, чтобы кольцо синхронизировалось.', 'No data for last night yet — open the Oura app so the ring syncs.')}</p></section>`;
     } else if (TrainApp.cloud.me?.oura?.available) {
