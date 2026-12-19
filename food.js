@@ -22,11 +22,16 @@
   // session's net cost × 1.1 (TEF). Net = gross − 1 MET, gross from distance for runs (~1 kcal/kg/km) or the 2024 Adult
   // Compendium MET by sport and easy/quality. Protein 1.6 g/kg (Morton 2018), 1.8 on days with ≥90 min of endurance or
   // two sessions (Kato 2016). Carbs 4 g/kg at rest + ~1 g/kg an hour of easy endurance, ×1.5 for quality, 0.5 for
-  // strength and climbing, capped at 8 (Thomas, Erdman, Burke 2016); up to 10 only when fat would pass 30%. Fat is what's left: at least max(0.8 g/kg, 20%),
-  // at most 30% (the rest goes to carbs: extra energy on a training day is carbs — Impey 2018). Without sex, height or birth year it assumes 35 y, 172 cm, the sex term halved.
+  // strength and climbing, capped at 8 (Thomas, Erdman, Burke 2016); up to 10 only when fat would pass 35%. Fat is what's left: at least max(0.8 g/kg, 20%),
+  // at most 35% (only past that does energy go to carbs — v64 spilled over 30% into carbs and put an easy run + easy
+  // climbing day at 6 g/kg, above the 3–5 / 5–7 bands for such a day). Without sex, height or birth year it assumes 35 y, 172 cm, the sex term halved.
   const MET = {run: [9.3, 11.5], bike: [6.8, 10], swim: [6, 9], gym: [3.5, 5.5], climb: [5.8, 8], hike: [5.3, 7.8], walk: [2.5, 2.5]};
   const CARB_H = {run: 1, bike: 1, swim: 1, hike: 0.7, gym: 0.5, climb: 0.5};
   const ENDUR = {run: 1, bike: 1, swim: 1, hike: 1};
+  // Training energy counts at 0.8 × 1.1: TEF on top, but ~20–30% of it is given back by moving less the rest of the day
+  // (doubly labelled water, Careau 2021: ~28% compensated) — without this an easy run + easy climbing day came out ~200 kcal
+  // over and the surplus spilled into carbs.
+  const EX = 0.88;
   const profileFull = () => !!(F.sex && F.height && F.born);
   function rmr() {
     const h = (F.height || (F.sex === 'f' ? 165 : F.sex === 'm' ? 178 : 172)) / 100;
@@ -46,15 +51,15 @@
     const sp = x => KINDS[x.kind]?.sport, mins = x => x.act?.min ?? x.min ?? 0;
     const min = ss.reduce((t, x) => t + mins(x), 0), endur = ss.filter(x => ENDUR[sp(x)]).reduce((t, x) => t + mins(x), 0);
     const base = rmr(), pal = F.pal || 1.4, burn = Math.round(ss.reduce((t, x) => t + sessionKcal(x, w), 0));
-    let kcal = base * pal + burn * 1.1;
+    let kcal = base * pal + burn * EX;
     const pk = endur >= 90 || ss.length >= 2 ? 1.8 : 1.6;
     let ck = 4;
     for (const x of ss) ck += mins(x) / 60 * (CARB_H[sp(x)] || 0) * (/_q$/.test(x.kind) ? 1.5 : 1); // intervals and tempo burn more carbs an hour
     ck = Math.min(8, ck);
     let p = w * pk, c = w * ck, f = (kcal - 4 * p - 4 * c) / 9;
-    const fmin = Math.max(0.8 * w, 0.2 * kcal / 9), fmax = 0.3 * kcal / 9;
+    const fmin = Math.max(0.8 * w, 0.2 * kcal / 9), fmax = 0.35 * kcal / 9;
     if (f < fmin) { f = fmin; c = Math.max(3 * w, (kcal - 4 * p - 9 * f) / 4); } // a small day: carbs give way down to 3 g/kg
-    else if (f > fmax) { const add = Math.min((f - fmax) * 9 / 4, Math.max(0, 10 * w - c)); c += add; f -= add * 4 / 9; } // over 30%: into carbs, up to 10 g/kg (the very-long-day band)
+    else if (f > fmax) { const add = Math.min((f - fmax) * 9 / 4, Math.max(0, 10 * w - c)); c += add; f -= add * 4 / 9; } // over 35%: into carbs, up to 10 g/kg (the very-long-day band)
     p = Math.round(p); c = Math.round(c); f = Math.round(f);
     kcal = Math.round((4 * (p + c) + 9 * f) / 10) * 10;
     return {kcal, p, f, c, min, ck: Math.round(c / w * 2) / 2, pk, burn, rmr: Math.round(base), pal, full: profileFull()};
@@ -202,7 +207,7 @@
           <div class="fh-num"><b>${fmt(E.kcal)}</b><span class="muted">${L('из', 'of')} ${fmt(T.kcal)} ${L('ккал', 'kcal')}</span></div></div>
         <p class="fh-left${left < 0 ? ' over' : ''}">${left >= 0 ? L(`Осталось ${fmt(left)} ккал`, `${fmt(left)} kcal left`) : L(`На ${fmt(-left)} ккал больше нормы`, `${fmt(-left)} kcal over`)}</p>
         <div class="mlist">${MAC().map(([k, n, hue]) => meter(n, E[k], T[k], hue, L(' г', ' g'))).join('')}</div>
-        <p class="hint fh-why">${L(`Обмен ${fmt(T.rmr)} × ${String(T.pal).replace('.', ',')} (быт)${T.burn ? ` + тренировки ~${fmt(Math.round(T.burn * 1.1))}` : ''} ккал. Углеводы ${String(T.ck).replace('.', ',')} г/кг${T.min ? ' (по длительности и интенсивности)' : ''}, белок ${String(T.pk).replace('.', ',')}, жиры — остаток. Точность ±10–15%${T.full ? '' : '; точнее с полом, ростом и годом рождения в настройках'}.`, `Resting ${fmt(T.rmr)} × ${T.pal} (daily life)${T.burn ? ` + training ~${fmt(Math.round(T.burn * 1.1))}` : ''} kcal. Carbs ${T.ck} g/kg${T.min ? ' (by duration and intensity)' : ''}, protein ${T.pk}, fat the rest. ±10–15%${T.full ? '' : '; sharper with sex, height and birth year in settings'}.`)}</p></section>`;
+        <p class="hint fh-why">${L(`Обмен ${fmt(T.rmr)} × ${String(T.pal).replace('.', ',')} (быт)${T.burn ? ` + тренировки ~${fmt(Math.round(T.burn * 0.88))}` : ''} ккал. Углеводы ${String(T.ck).replace('.', ',')} г/кг${T.min ? ' (по длительности и интенсивности)' : ''}, белок ${String(T.pk).replace('.', ',')}, жиры — остаток. Точность ±10–15%${T.full ? '' : '; точнее с полом, ростом и годом рождения в настройках'}.`, `Resting ${fmt(T.rmr)} × ${T.pal} (daily life)${T.burn ? ` + training ~${fmt(Math.round(T.burn * 0.88))}` : ''} kcal. Carbs ${T.ck} g/kg${T.min ? ' (by duration and intensity)' : ''}, protein ${T.pk}, fat the rest. ±10–15%${T.full ? '' : '; sharper with sex, height and birth year in settings'}.`)}</p></section>`;
     } else h += `<section class="card fh"><label class="field">${L('Вес, кг — и покажу норму калорий и БЖУ на день', 'Weight, kg — for the day’s calorie and macro targets')}<input data-food="weight" type="number" inputmode="decimal" min="35" max="200" step="0.5" placeholder="75"></label><p class="hint" style="margin:8px 0 0">${L('Еду по фото или описанию оценивает ИИ (Claude): фото уходит на оценку и не хранится, остаётся только результат.', 'Meals by photo or text are estimated by AI (Claude): the photo is sent for the estimate and not kept, only the result is.')}</p></section>`;
     // fuel around the day's session
     const fuel = fuelFor(ss);
