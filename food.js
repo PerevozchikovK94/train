@@ -506,7 +506,7 @@
       fabOpen = false; fabRender(); save();
       toast(L(`+${m.kcal} ккал · ${m.name}`, `+${m.kcal} kcal · ${m.name}`)); return true;
     }
-    if (a === 'food-fab') { fabOpen = !fabOpen; fabRender(); if (fabOpen) setTimeout(() => $('#foodTextIn')?.focus(), 50); return true; }
+    if (a === 'food-fab') { if (busy.on && !fabOpen) return true; fabOpen = !fabOpen; fabRender(); return true; } // no auto-focus: the keyboard would cover the photo tiles
     if (a === 'food-m-del') { day(curDay()).m.splice(+el.dataset.i, 1); edit = null; save(); return true; }
     if (a === 'food-m-edit') { const i = +el.dataset.i, date = curDay(); edit = edit && edit.date === date && edit.i === i ? null : {date, i}; render(); if (edit) setTimeout(() => document.querySelector('.fedit')?.scrollIntoView({block: 'nearest', behavior: 'smooth'}), 30); return true; }
     if (a === 'food-it-del') { const m = mealOf(); if (m) { m.items.splice(+el.dataset.j, 1); if (!m.items.length) { F.log[edit.date].m.splice(edit.i, 1); edit = null; } else { m.fixed = true; retotal(m); } save(); } return true; }
@@ -547,6 +547,27 @@
 .food-fab-btn{min-height:52px;min-width:52px;padding:0 18px;border-radius:26px;background:var(--accent);color:var(--bg);font-weight:600;font-size:16px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 .food-fab-btn.close{background:var(--danger);color:#fff}
 .food-ph{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.food-fab.open{inset:0;right:0;bottom:0;z-index:25;display:block}
+.food-scrim{position:absolute;inset:0;background:rgba(0,0,0,.45);animation:fsfade .18s ease-out}
+.food-sheet{position:absolute;left:0;right:0;bottom:0;margin:0 auto;max-width:680px;background:var(--bg);border-radius:20px 20px 0 0;padding:14px max(20px,env(safe-area-inset-right,0px)) calc(20px + env(safe-area-inset-bottom,0px)) max(20px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:12px;max-height:85vh;overflow-y:auto;animation:fsup .22s cubic-bezier(.2,.8,.2,1)}
+@keyframes fsup{from{transform:translateY(24px);opacity:.6}}@keyframes fsfade{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){.food-sheet,.food-scrim{animation:none}}
+.fs-head{display:flex;justify-content:space-between;align-items:center}.fs-head b{font-size:20px;font-weight:700}
+.fs-tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.fs-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:104px;border-radius:16px;background:var(--fill);color:var(--ink);font-size:16px;font-weight:600;cursor:pointer}
+.fs-tile.primary{background:var(--accent);color:var(--bg)}
+.fs-text{display:flex;gap:8px;align-items:center}
+.fs-text input{flex:1;min-width:0;border:0;background:var(--fill);border-radius:14px;padding:13px 16px;font:inherit;font-size:17px;min-height:50px;outline:none;color:var(--ink)}
+.fs-text input:focus{box-shadow:0 0 0 2px var(--accent)}
+.fs-hint{font-size:14px;margin:-4px 2px 0}
+.fs-sub{font-size:13px;text-transform:uppercase;letter-spacing:.04em;margin-top:4px}
+.fs-rep{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.fs-rep-row{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 2px;border-bottom:1px solid var(--line);text-align:left;background:none;color:var(--ink);font-size:16px}
+.fs-rep-n{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fs-plus{width:30px;height:30px;border-radius:15px;display:flex;align-items:center;justify-content:center;background:var(--fill);color:var(--accent);font-size:20px;font-weight:600;flex:none}
+.food-fab-btn.busy{display:flex;align-items:center;gap:8px}
+.fs-spin{width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:fsspin .8s linear infinite}
+@keyframes fsspin{to{transform:rotate(360deg)}}
 .food-fab-panel{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:8px;width:min(320px,calc(100vw - 32px));box-shadow:0 10px 30px rgba(0,0,0,.3)}
 .tabs3{display:grid;grid-template-columns:repeat(4,1fr);background:var(--fill);border-radius:12px;padding:3px;margin:6px 0 4px}
 .tabs3 button{min-height:36px;border-radius:9px;font-size:15px;font-weight:600;color:var(--ink-2)}
@@ -697,11 +718,21 @@
   function fabRender() {
     fab.hidden = !on() || !!document.querySelector('.settings') || TrainApp.view.v === 'stats';
     fab.classList.toggle('low', !!$('#cmd')?.hidden);
-    const rep = fabOpen ? frequent(8) : [];
-    fab.innerHTML = fabOpen ? `<div class="food-fab-panel">${rep.length ? `<div class="rep-h muted">${L('Повторить', 'Again')}</div><div class="rep">${rep.map((m, i) => `<button class="chip" data-a="food-rep" data-i="${i}">${esc(m.name.length > 28 ? m.name.slice(0, 27) + '…' : m.name)} <span class="muted num">${fmt(m.kcal)}</span></button>`).join('')}</div>` : ''}<div class="food-ph"><label class="btn primary">${L('Сфоткать', 'Take a photo')}<input type="file" accept="image/*" capture="environment" data-food="photo" hidden></label><label class="btn quiet">${L('Из галереи', 'From gallery')}<input type="file" accept="image/*" data-food="photo" hidden></label></div>
-      <form id="foodText" class="food-text"><input id="foodTextIn" placeholder="${L('или опиши: творог 200 г', 'or describe: 200 g cottage cheese')}" maxlength="300"><button class="btn quiet" type="submit">OK</button></form></div>
-      <button class="food-fab-btn close" data-a="food-fab" aria-label="${L('Закрыть', 'Close')}">✕</button>`
-      : `<button class="food-fab-btn" data-a="food-fab">${busy.on ? L('Считаю…', 'Estimating…') : L('+ Еда', '+ Meal')}</button>`;
+    const rep = fabOpen ? frequent(6) : [];
+    fab.classList.toggle('open', fabOpen);
+    const ico = d => `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+    const CAM = '<path d="M14.5 4h-5L7.5 6.5H4a2 2 0 0 0-2 2V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8.5a2 2 0 0 0-2-2h-3.5Z"/><circle cx="12" cy="13" r="3.5"/>';
+    const PIC = '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>';
+    // The add sheet: a photo is the fast path (two big tiles), a description with grams the precise one (the estimate's
+    // error roughly halves with amounts named — knowledge/reports/Расчёт калорий и КБЖУ.md), recent meals one tap.
+    fab.innerHTML = fabOpen ? `<div class="food-scrim" data-a="food-fab"></div><div class="food-sheet" role="dialog" aria-label="${L('Добавить еду', 'Add a meal')}">
+        <div class="fs-head"><b>${L('Добавить еду', 'Add a meal')}</b><button class="nav-btn strong" data-a="food-fab">${L('Закрыть', 'Close')}</button></div>
+        <div class="fs-tiles"><label class="fs-tile primary">${ico(CAM)}<span>${L('Сфоткать', 'Take a photo')}</span><input type="file" accept="image/*" capture="environment" data-food="photo" hidden></label><label class="fs-tile">${ico(PIC)}<span>${L('Из галереи', 'From gallery')}</span><input type="file" accept="image/*" data-food="photo" hidden></label></div>
+        <form id="foodText" class="fs-text"><input id="foodTextIn" placeholder="${L('Или опиши: творог 200 г и банан', 'Or describe: 200 g cottage cheese and a banana')}" maxlength="300" enterkeyhint="send" autocomplete="off"><button class="send" type="submit" aria-label="${L('Посчитать', 'Estimate')}">${icon('up')}</button></form>
+        <p class="fs-hint muted">${L('С граммами и способом готовки оценка точнее.', 'Grams and how it was cooked make the estimate sharper.')}</p>
+        ${rep.length ? `<div class="fs-sub muted">${L('Недавнее — добавить в один тап', 'Recent — add in one tap')}</div><div class="fs-rep">${rep.map((m, i) => `<button class="fs-rep-row" data-a="food-rep" data-i="${i}"><span class="fs-rep-n">${esc(m.name)}</span><span class="muted num">${fmt(m.kcal)} ${L('ккал', 'kcal')}</span><span class="fs-plus" aria-hidden="true">+</span></button>`).join('')}</div>` : ''}
+      </div>`
+      : `<button class="food-fab-btn${busy.on ? ' busy' : ''}" data-a="food-fab">${busy.on ? `<span class="fs-spin" aria-hidden="true"></span>${L('Считаю…', 'Estimating…')}` : L('+ Еда', '+ Meal')}</button>`;
   }
   // The account (and with it membership) arrives after the first paint: redraw once it does, so the tabs show at launch.
   let wasOn = false, opened = false;
