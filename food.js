@@ -31,7 +31,7 @@
   // rest of the day (doubly labelled water, Careau 2021) and estimates by sport run high. Net = gross − 1 MET; gross from
   // distance for runs (~1 kcal/kg/km), else the 2024 Adult Compendium MET by sport and easy/quality.
   // Then each person's own data (calibrate): intake on fully logged days against the weight trend, after 2+ weeks.
-  // Protein 1.6 g/kg (Morton 2018), 1.8 on days with ≥90 min of endurance or two sessions (Kato 2016). Carbs 4 g/kg at
+  // Protein 1.6 g/kg (Morton 2018), 1.8 on days with ≥90 min of endurance or two sessions (Kato 2016). Carbs 3 g/kg at
   // rest + ~1 g/kg an hour of easy endurance, ×1.5 for quality, 0.5 for strength and climbing, capped at 8 (Thomas,
   // Erdman, Burke 2016). Fat is what's left: at least max(0.8 g/kg, 20%), at most 35%; only past that does energy go to
   // carbs (up to 10 g/kg), and a small day takes carbs down to 3 g/kg. Without sex, height or birth year: 35 y, 172 cm,
@@ -95,7 +95,7 @@
     const cal = raw ? {k: 1} : calibrate();
     let kcal = (base * pal + burn * EX) * cal.k;
     const pk = endur >= 90 || ss.length >= 2 ? 1.8 : 1.6;
-    let ck = 4;
+    let ck = 3; // the bottom of the light band (3–5 g/kg): a desk day doesn't need more; v64–67 had 4 and an easy run + easy climbing day came out at 5.3 g/kg, 57% of the calories
     for (const x of ss) ck += mins(x) / 60 * (CARB_H[sp(x)] || 0) * (/_q$/.test(x.kind) ? 1.5 : 1); // intervals and tempo burn more carbs an hour
     ck = Math.min(8, ck);
     let p = w * pk, c = w * ck, f = (kcal - 4 * p - 4 * c) / 9;
