@@ -93,6 +93,7 @@ function load() {
   d.checks = d.checks || {};
   d.asks = d.asks || {};
   d.chat = Array.isArray(d.chat) ? d.chat : [];
+  d.chats = Array.isArray(d.chats) ? d.chats : [];
   d.plan = d.plan || null;
   d.proposals = d.proposals || {};
   for (const p of Object.values(d.proposals)) if (p.status === 'pending' && Date.now() - Date.parse(p.at) > 600e3) p.status = 'error';
@@ -984,7 +985,7 @@ async function sync() {
       const local = state.local;
       state = {...row.data, local, syncedAt: row.updated_at, syncedUser: uid, dirty: false};
       state.prefs = {...DEFAULT_PREFS, ...(state.prefs || {})};
-      state.weeks = state.weeks || {}; state.checks = state.checks || {}; state.asks = state.asks || {}; state.chat = Array.isArray(state.chat) ? state.chat : []; state.plan = state.plan || null; state.proposals = state.proposals || {}; state.template = state.template || DEFAULT_TEMPLATE.map(x => ({...x}));
+      state.weeks = state.weeks || {}; state.checks = state.checks || {}; state.asks = state.asks || {}; state.chat = Array.isArray(state.chat) ? state.chat : []; state.chats = Array.isArray(state.chats) ? state.chats : []; state.plan = state.plan || null; state.proposals = state.proposals || {}; state.template = state.template || DEFAULT_TEMPLATE.map(x => ({...x}));
       fill(state); saveLocal(); render();
     } else if (state.dirty || !row) {
       const sent = rev;
@@ -1152,7 +1153,24 @@ function acctStatus() {
 /* ---------- AI assistant (train-chat function, Claude) ---------- */
 // The chat lives in state.chat (synced). The model only proposes plan changes as app commands;
 // they run through the same planner as the command bar, and only when the person taps «Применить».
-const chat = {busy: false, ctrl: null, follow: true}; // follow: the reader is at the bottom, so new text keeps it there
+const chat = {busy: false, ctrl: null, follow: true, list: false}; // follow: the reader is at the bottom, so new text keeps it there; list: the chats list is on screen
+// Earlier conversations: «Новый чат» files the current one in state.chats (synced, newest first, up to 15 of 40 messages
+// each); any of them can be opened and carried on — the one open now goes back to the list.
+const CHATS_MAX = 15;
+const chatTitle = msgs => (msgs.find(m => m.role === 'user')?.text || L('Без вопроса', 'No question')).replace(/\s+/g, ' ').slice(0, 70);
+function fileChat() {
+  if (!state.chat.some(m => m.role === 'user')) return;
+  const msgs = state.chat.filter(m => !m.pending);
+  state.chats.unshift({id: rid(), title: chatTitle(msgs), at: msgs[msgs.length - 1]?.at || isoNow(), msgs});
+  state.chats = state.chats.slice(0, CHATS_MAX);
+}
+function chatListHTML() {
+  const fmtD = at => { const d = (at || '').slice(0, 10); return d === todayStr() ? L('сегодня', 'today') : d === ymd(addDays(parseYmd(todayStr()), -1)) ? L('вчера', 'yesterday') : d ? parseYmd(d).toLocaleDateString(lang === 'ru' ? 'ru-RU' : 'en-GB', {day: 'numeric', month: 'short'}) : ''; };
+  const cur = state.chat.some(m => m.role === 'user') ? `<button class="row chat-row on" data-a="chat-back"><span class="t"><b>${esc(chatTitle(state.chat))}</b><span>${L('открыт сейчас', 'open now')} · ${fmtD(state.chat[state.chat.length - 1]?.at)}</span></span><span class="muted">›</span></button>` : '';
+  const rows = state.chats.map(c => `<div class="row chat-row"><button class="t" data-a="chat-open" data-id="${c.id}"><b>${esc(c.title)}</b><span>${fmtD(c.at)} · ${c.msgs.length} ${L('сообщ.', 'messages')}</span></button><button class="nav-btn frow-x" data-a="chat-del" data-id="${c.id}" aria-label="${L('Удалить чат', 'Delete chat')} ${esc(c.title)}">✕</button></div>`).join('');
+  return `<div class="sheet-head"><h2>${L('Чаты', 'Chats')}</h2><span class="sheet-acts"><button class="nav-btn" data-a="chat-new">${L('Новый чат', 'New chat')}</button><button class="nav-btn strong" data-a="chat-back">${L('Назад', 'Back')}</button></span></div>
+    <div class="sheet-scroll chat-list">${cur || rows ? `<div class="list">${cur}${rows}</div>` : `<p class="hint">${L('Здесь будут прошлые разговоры.', 'Past conversations show up here.')}</p>`}</div>`;
+}
 let capture = null; // while applying a proposal, commit() and reply() collect lines here instead of rendering
 // While the assistant's changes run: its «пропустил» is a plan change (swap or drop), not a miss — the session is dropped,
 // not skipped, and doesn't count against the week; the assistant places any move itself.
@@ -1273,11 +1291,12 @@ function msgHTML(m) {
   return h + '</div>';
 }
 function chatSheetHTML() {
+  if (chat.list) return chatListHTML();
   const msgs = state.chat;
   const starters = lang === 'ru' ? ['Как идёт неделя?', 'Что сегодня и как это сделать?', 'Разбери последнюю тренировку', 'Неделя забита — что оставить?'] : ['How is the week going?', 'What’s today and how do I do it?', 'Review my last workout', 'Busy week — what should I keep?'];
   const body = msgs.length ? msgs.map((m, i) => dayMark(m, msgs[i - 1]) + msgHTML(m)).join('')
     : `<div class="chat-empty"><p>${L('Спроси про тренировки, боль, восстановление — или попроси переставить неделю. Изменения применяешь ты.', 'Ask about training, pain or recovery — or ask to rearrange the week. You apply any changes.')}</p><div class="starters">${starters.map(s => `<button class="starter" data-a="chat-starter" data-t="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`;
-  return `<div class="sheet-head"><h2>${L('Ассистент', 'Assistant')}</h2><span class="sheet-acts">${msgs.length ? `<button class="nav-btn" data-a="chat-new">${L('Новый чат', 'New chat')}</button>` : ''}<button class="nav-btn strong" data-a="close-sheet">${L('Готово', 'Done')}</button></span></div>
+  return `<div class="sheet-head"><h2>${L('Ассистент', 'Assistant')}</h2><span class="sheet-acts">${state.chats.length ? `<button class="nav-btn" data-a="chat-list">${L('Чаты', 'Chats')}</button>` : ''}${msgs.length ? `<button class="nav-btn" data-a="chat-new">${L('Новый чат', 'New chat')}</button>` : ''}<button class="nav-btn strong" data-a="close-sheet">${L('Готово', 'Done')}</button></span></div>
     <div class="chat-wrap"><div class="sheet-scroll chat-log" id="chatLog">${body}</div><button class="chat-down" type="button" data-a="chat-down" aria-label="${L('Вниз', 'To the latest')}" hidden>${icon('down', 20)}</button></div>
     <form id="chatForm" class="chat-compose" autocomplete="off"><textarea id="chatInput" rows="1" enterkeyhint="send" placeholder="${L('Спроси ассистента', 'Ask the assistant')}"></textarea>${chat.busy
       ? `<button class="send stop" type="button" data-a="chat-stop" aria-label="${L('Остановить', 'Stop')}"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg></button>`
@@ -1319,7 +1338,7 @@ function chatRender(forceScroll) {
 document.addEventListener('scroll', ev => { if (ev.target?.id === 'chatLog') { chat.follow = nearEnd(ev.target); chatDownBtn(); } }, true);
 function growInput(el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 140) + 'px'; }
 function openChat(text, focus) {
-  openSheet(chatSheetHTML(), {chat: true});
+  chat.list = false; openSheet(chatSheetHTML(), {chat: true});
   chatScroll(true); // open at the latest message, like a messenger
   if (text) sendChat(text, focus);
 }
@@ -3590,7 +3609,15 @@ document.addEventListener('click', ev => {
   if (a === 'chat') return openChat();
   if (a === 'chat-starter') return sendChat(el.dataset.t);
   if (a === 'chat-down') { const el = chatLogEl(); chat.follow = true; el?.scrollTo({top: el.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'}); return; }
-  if (a === 'chat-new') { chat.ctrl?.abort(); state.chat = []; persist(); return chatRender(); }
+  if (a === 'chat-new') { chat.ctrl?.abort(); fileChat(); state.chat = []; chat.list = false; persist(); return chatRender(true); }
+  if (a === 'chat-list') { chat.list = true; return chatRender(); }
+  if (a === 'chat-back') { chat.list = false; return chatRender(true); }
+  if (a === 'chat-open') {
+    if (chat.busy) { toast(L('Дождись ответа', 'Wait for the answer')); return; }
+    const c = state.chats.find(x => x.id === el.dataset.id); if (!c) return;
+    state.chats = state.chats.filter(x => x !== c); fileChat(); state.chat = c.msgs; chat.list = false; persist(); return chatRender(true);
+  }
+  if (a === 'chat-del') { state.chats = state.chats.filter(x => x.id !== el.dataset.id); persist(); return chatRender(); }
   if (a === 'chat-stop') { chat.ctrl?.abort(); return; }
   if (a === 'chat-retry') return chatRetry();
   if (a === 'chat-apply') return applyProposal(el.dataset.mid);
@@ -3850,7 +3877,7 @@ document.addEventListener('pointerdown', ev => { if (ev.target.closest('.chip'))
 // Debug hook for local testing (busy/acts injection); harmless in production.
 // What add-ons (food.js) may use; nothing else in the app depends on them.
 window.TrainApp = {hrText, loadWellness, get wellness() { return state.local.wellness; }, L, esc, kName, KINDS, fDur, fHours, effective, todayStr, DAYS, render, $, cloud, toast, icon, view, ymd, parseYmd, mondayOf, addDays, SPORTS, trainingSport, actSport, lang: () => lang, get state() { return state; }};
-window.trainDebug = {get state() { return state; }, applyProposal, setsHTML, chatRender, acceptPlan, pausePlan, resumePlan, tlSave, tlClamp, adoptLang, get lang() { return lang; }, varySessions, ensureWeek, place, guard, balanceLines, tripKind, run, get cloud() { return cloud; }, push, briefs, contribution, hrAuto, thrAuto, ftpAuto, effThr, effFtp, hrWords, trainStatus, breakOf, synced, openChat, chatContext, chatState: chat, openWizard, openOnboarding, onb, onbGo, hrTargets, hrText, wiz, rulesPlan, projectOutlook, outlookWeek, buildPlan, applyWeekPlan, makeWeekly, maybeWeekly, weeklyDue, planContext, proposalSheet, view, run, parse, onBusy, matchActs, render, persist, place, setBusy(wk, events) { state.local.busy[wk] = {at: Date.now(), events}; saveLocal(); onBusy(wk); }, setActs(list) { state.local.acts = {at: Date.now(), list, linked: true}; saveLocal(); for (const wk of Object.keys(state.weeks)) { const week = state.weeks[wk], before = snapshot(week), lines = matchActs(wk, week); if (lines.length) commit(wk, week, before, 'Garmin', lines); } render(); }};
+window.trainDebug = {get state() { return state; }, applyProposal, setsHTML, chatRender, acceptPlan, pausePlan, resumePlan, tlSave, tlClamp, adoptLang, get lang() { return lang; }, varySessions, ensureWeek, place, guard, balanceLines, tripKind, run, get cloud() { return cloud; }, push, briefs, contribution, hrAuto, thrAuto, ftpAuto, effThr, effFtp, hrWords, trainStatus, breakOf, synced, openChat, chatContext, chatState: chat, fileChat, chatSheetHTML, openWizard, openOnboarding, onb, onbGo, hrTargets, hrText, wiz, rulesPlan, projectOutlook, outlookWeek, buildPlan, applyWeekPlan, makeWeekly, maybeWeekly, weeklyDue, planContext, proposalSheet, view, run, parse, onBusy, matchActs, render, persist, place, setBusy(wk, events) { state.local.busy[wk] = {at: Date.now(), events}; saveLocal(); onBusy(wk); }, setActs(list) { state.local.acts = {at: Date.now(), list, linked: true}; saveLocal(); for (const wk of Object.keys(state.weeks)) { const week = state.weeks[wk], before = snapshot(week), lines = matchActs(wk, week); if (lines.length) commit(wk, week, before, 'Garmin', lines); } render(); }};
 
 // Back from Oura's consent screen: #oura=ok or #oura=<reason>.
 const ouraBack = (location.hash.match(/oura=([\w-]+)/) || [])[1];
