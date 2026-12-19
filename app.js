@@ -10,7 +10,7 @@ let lang = (() => { try { return localStorage.getItem('train.lang'); } catch { r
 const L = (ru, en) => lang === 'ru' ? ru : en;
 const DAYS = () => L(['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'], ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
 const ICON = {
-  left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>', up: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+  left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>', up: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>', down: '<path d="m19 12-7 7-7-7"/><path d="M12 5v14"/>',
   chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5A8 8 0 1 1 21 12Z"/>',
   calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>', check: '<path d="M20 6 9 17l-5-5"/>',
   spark: '<path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4Z"/>',
@@ -1152,7 +1152,7 @@ function acctStatus() {
 /* ---------- AI assistant (train-chat function, Claude) ---------- */
 // The chat lives in state.chat (synced). The model only proposes plan changes as app commands;
 // they run through the same planner as the command bar, and only when the person taps «Применить».
-const chat = {busy: false, ctrl: null};
+const chat = {busy: false, ctrl: null, follow: true}; // follow: the reader is at the bottom, so new text keeps it there
 let capture = null; // while applying a proposal, commit() and reply() collect lines here instead of rendering
 // While the assistant's changes run: its «пропустил» is a plan change (swap or drop), not a miss — the session is dropped,
 // not skipped, and doesn't count against the week; the assistant places any move itself.
@@ -1275,38 +1275,52 @@ function msgHTML(m) {
 function chatSheetHTML() {
   const msgs = state.chat;
   const starters = lang === 'ru' ? ['Как идёт неделя?', 'Что сегодня и как это сделать?', 'Разбери последнюю тренировку', 'Неделя забита — что оставить?'] : ['How is the week going?', 'What’s today and how do I do it?', 'Review my last workout', 'Busy week — what should I keep?'];
-  const body = msgs.length ? msgs.map(msgHTML).join('')
+  const body = msgs.length ? msgs.map((m, i) => dayMark(m, msgs[i - 1]) + msgHTML(m)).join('')
     : `<div class="chat-empty"><p>${L('Спроси про тренировки, боль, восстановление — или попроси переставить неделю. Изменения применяешь ты.', 'Ask about training, pain or recovery — or ask to rearrange the week. You apply any changes.')}</p><div class="starters">${starters.map(s => `<button class="starter" data-a="chat-starter" data-t="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`;
-  return `<div class="sheet-head"><h2>${L('Ассистент', 'Assistant')}</h2><span class="sheet-acts">${msgs.length ? `<button class="nav-btn" data-a="chat-new">${L('Новый', 'New')}</button>` : ''}<button class="nav-btn strong" data-a="close-sheet">${L('Готово', 'Done')}</button></span></div>
-    <div class="sheet-scroll chat-log" id="chatLog">${body}</div>
+  return `<div class="sheet-head"><h2>${L('Ассистент', 'Assistant')}</h2><span class="sheet-acts">${msgs.length ? `<button class="nav-btn" data-a="chat-new">${L('Новый чат', 'New chat')}</button>` : ''}<button class="nav-btn strong" data-a="close-sheet">${L('Готово', 'Done')}</button></span></div>
+    <div class="chat-wrap"><div class="sheet-scroll chat-log" id="chatLog">${body}</div><button class="chat-down" type="button" data-a="chat-down" aria-label="${L('Вниз', 'To the latest')}" hidden>${icon('down', 20)}</button></div>
     <form id="chatForm" class="chat-compose" autocomplete="off"><textarea id="chatInput" rows="1" enterkeyhint="send" placeholder="${L('Спроси ассистента', 'Ask the assistant')}"></textarea>${chat.busy
       ? `<button class="send stop" type="button" data-a="chat-stop" aria-label="${L('Остановить', 'Stop')}"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg></button>`
       : `<button class="send" type="submit" aria-label="${L('Отправить', 'Send')}">${icon('up')}</button>`}</form>`;
 }
 const chatLogEl = () => document.getElementById('chatLog');
-function chatScroll(force) { const el = chatLogEl(); if (el && (force || el.scrollHeight - el.scrollTop - el.clientHeight < 120)) el.scrollTop = el.scrollHeight; }
+// A small date line where the day changes between messages: «Сегодня», «Вчера», or the date.
+function dayMark(m, prev) {
+  const d = (m.at || '').slice(0, 10), pd = (prev?.at || '').slice(0, 10);
+  if (!d || d === pd) return '';
+  const t = todayStr(), y = ymd(addDays(parseYmd(t), -1));
+  const label = d === t ? L('Сегодня', 'Today') : d === y ? L('Вчера', 'Yesterday') : parseYmd(d).toLocaleDateString(lang === 'ru' ? 'ru-RU' : 'en-GB', {day: 'numeric', month: 'long'});
+  return `<div class="chat-day">${label}</div>`;
+}
+// Scrolling follows the conversation like any messenger: at the bottom it stays at the bottom while the answer types
+// out; scrolled up to read, it stays put, and a ↓ button brings you back. (v61–v68 opened each answer at its start,
+// which read as the chat jumping up.)
+const nearEnd = el => el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+function chatDownBtn() { const el = chatLogEl(), b = document.querySelector('.chat-down'); if (el && b) b.hidden = nearEnd(el); }
+function chatScroll(force) {
+  const el = chatLogEl(); if (!el) return;
+  if (force) chat.follow = true;
+  if (chat.follow) el.scrollTop = el.scrollHeight;
+  chatDownBtn();
+}
 // A re-render replaces the log element, which starts at the top: keep the reader where they were, or at the bottom if
-// they were following along (or a new answer has arrived).
-// forceScroll: true → the bottom; {to: id} → the start of that message (a new answer opens where it begins).
+// they were following along. forceScroll: true → the bottom.
 function chatRender(forceScroll) {
   if (!sheetCtx?.chat) return;
   const inp = $('#chatInput'), v = inp?.value || '', had = document.activeElement === inp;
-  const old = chatLogEl(), top = old?.scrollTop || 0, atEnd = !old || old.scrollHeight - old.scrollTop - old.clientHeight < 120;
+  const top = chatLogEl()?.scrollTop || 0;
   $('#sheetPanel').innerHTML = chatSheetHTML();
   const n = $('#chatInput'); n.value = v; growInput(n); if (had) n.focus();
   const el = chatLogEl(); if (!el) return;
-  if (forceScroll?.to) chatScrollTo(forceScroll.to);
-  else if (forceScroll || atEnd) el.scrollTop = el.scrollHeight; else el.scrollTop = top;
+  if (forceScroll) chat.follow = true;
+  if (chat.follow) el.scrollTop = el.scrollHeight; else el.scrollTop = top;
+  chatDownBtn();
 }
-function chatScrollTo(id) {
-  const el = chatLogEl(), m = el?.querySelector(`[data-mid="${id}"]`); if (!m) return;
-  el.scrollTop += m.getBoundingClientRect().top - el.getBoundingClientRect().top - 12;
-}
+document.addEventListener('scroll', ev => { if (ev.target?.id === 'chatLog') { chat.follow = nearEnd(ev.target); chatDownBtn(); } }, true);
 function growInput(el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 140) + 'px'; }
 function openChat(text, focus) {
   openSheet(chatSheetHTML(), {chat: true});
-  const last = state.chat[state.chat.length - 1];
-  if (last?.role === 'assistant' && !text) chatScrollTo(last.id); else chatScroll(true); // open at the start of the last answer
+  chatScroll(true); // open at the latest message, like a messenger
   if (text) sendChat(text, focus);
 }
 // The conversation as the API wants it: text only, alternating, a proposal summarised into its message.
@@ -1365,8 +1379,8 @@ async function sendChat(text, focus) {
   state.chat.push(msg);
   state.chat = state.chat.slice(-40);
   chat.busy = true; chat.ctrl = new AbortController();
-  chatRender({to: uid}); // the question on top, the answer types out under it
-  const paint = () => { const el = document.querySelector(`[data-mid="${msg.id}"] .md`); if (el) { el.innerHTML = md(msg.text); el.parentElement.querySelector('.typing')?.remove(); } };
+  chatRender(true); // sending takes you to the bottom; the answer types out there
+  const paint = () => { const el = document.querySelector(`[data-mid="${msg.id}"] .md`); if (el) { el.innerHTML = md(msg.text); el.parentElement.querySelector('.typing')?.remove(); } chatScroll(); };
   try {
     await aiStream({messages: chatHistory(), context: chatContext(focus ? actFocus(focus.act) : null)}, chat.ctrl.signal, ev => {
       if (ev.t === 'text') { msg.text += ev.d; paint(); }
@@ -1381,7 +1395,7 @@ async function sendChat(text, focus) {
   } finally {
     msg.pending = false; chat.busy = false; chat.ctrl = null;
     if (!state.chat.includes(msg)) state.chat.push(msg); // a sync replaced the state mid-answer
-    persist(); chatRender({to: msg.id}); // the answer is in: open it at its start
+    persist(); chatRender(); // the answer is in: still at the bottom if you were following
   }
 }
 function chatRetry() {
@@ -3575,6 +3589,7 @@ document.addEventListener('click', ev => {
   if (a === 'close-sheet') return closeSheet();
   if (a === 'chat') return openChat();
   if (a === 'chat-starter') return sendChat(el.dataset.t);
+  if (a === 'chat-down') { const el = chatLogEl(); chat.follow = true; el?.scrollTo({top: el.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'}); return; }
   if (a === 'chat-new') { chat.ctrl?.abort(); state.chat = []; persist(); return chatRender(); }
   if (a === 'chat-stop') { chat.ctrl?.abort(); return; }
   if (a === 'chat-retry') return chatRetry();
@@ -3835,7 +3850,7 @@ document.addEventListener('pointerdown', ev => { if (ev.target.closest('.chip'))
 // Debug hook for local testing (busy/acts injection); harmless in production.
 // What add-ons (food.js) may use; nothing else in the app depends on them.
 window.TrainApp = {hrText, loadWellness, get wellness() { return state.local.wellness; }, L, esc, kName, KINDS, fDur, fHours, effective, todayStr, DAYS, render, $, cloud, toast, icon, view, ymd, parseYmd, mondayOf, addDays, SPORTS, trainingSport, actSport, lang: () => lang, get state() { return state; }};
-window.trainDebug = {get state() { return state; }, applyProposal, setsHTML, chatRender, acceptPlan, pausePlan, resumePlan, tlSave, tlClamp, adoptLang, get lang() { return lang; }, varySessions, ensureWeek, place, guard, balanceLines, tripKind, run, get cloud() { return cloud; }, push, briefs, contribution, hrAuto, thrAuto, ftpAuto, effThr, effFtp, hrWords, trainStatus, breakOf, synced, openChat, chatContext, openWizard, openOnboarding, onb, onbGo, hrTargets, hrText, wiz, rulesPlan, projectOutlook, outlookWeek, buildPlan, applyWeekPlan, makeWeekly, maybeWeekly, weeklyDue, planContext, proposalSheet, view, run, parse, onBusy, matchActs, render, persist, place, setBusy(wk, events) { state.local.busy[wk] = {at: Date.now(), events}; saveLocal(); onBusy(wk); }, setActs(list) { state.local.acts = {at: Date.now(), list, linked: true}; saveLocal(); for (const wk of Object.keys(state.weeks)) { const week = state.weeks[wk], before = snapshot(week), lines = matchActs(wk, week); if (lines.length) commit(wk, week, before, 'Garmin', lines); } render(); }};
+window.trainDebug = {get state() { return state; }, applyProposal, setsHTML, chatRender, acceptPlan, pausePlan, resumePlan, tlSave, tlClamp, adoptLang, get lang() { return lang; }, varySessions, ensureWeek, place, guard, balanceLines, tripKind, run, get cloud() { return cloud; }, push, briefs, contribution, hrAuto, thrAuto, ftpAuto, effThr, effFtp, hrWords, trainStatus, breakOf, synced, openChat, chatContext, chatState: chat, openWizard, openOnboarding, onb, onbGo, hrTargets, hrText, wiz, rulesPlan, projectOutlook, outlookWeek, buildPlan, applyWeekPlan, makeWeekly, maybeWeekly, weeklyDue, planContext, proposalSheet, view, run, parse, onBusy, matchActs, render, persist, place, setBusy(wk, events) { state.local.busy[wk] = {at: Date.now(), events}; saveLocal(); onBusy(wk); }, setActs(list) { state.local.acts = {at: Date.now(), list, linked: true}; saveLocal(); for (const wk of Object.keys(state.weeks)) { const week = state.weeks[wk], before = snapshot(week), lines = matchActs(wk, week); if (lines.length) commit(wk, week, before, 'Garmin', lines); } render(); }};
 
 // Back from Oura's consent screen: #oura=ok or #oura=<reason>.
 const ouraBack = (location.hash.match(/oura=([\w-]+)/) || [])[1];
