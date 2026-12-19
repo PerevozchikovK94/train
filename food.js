@@ -13,30 +13,38 @@
   let F = null, timer = null, pulled = false;
   try { F = JSON.parse(localStorage.getItem(KEY)); } catch {}
   if (!F) F = {weight: null, supps: [], log: {}, at: 0}; // supplements are each person's own: none by default
+  // v67: the day's numbers changed under the cached morning/evening notes — drop today's, so they're written anew.
+  function migrate() {
+    if ((F.tv || 0) >= 67) return;
+    for (const k of ['morning', 'evening']) delete F.ai?.[todayStr() + ':' + k];
+    F.cal = null; F.tv = 67;
+  }
+  migrate();
   const on = () => !!cloud.me?.member;
   const day = d => { F.log[d] = F.log[d] || {s: {}, p: [], m: []}; F.log[d].m = F.log[d].m || []; return F.log[d]; };
   const busy = {on: false};
-  // The day's plan (v64, knowledge/reports/Расчёт калорий и КБЖУ.md). Calories come from what the day costs, not from
-  // the macros: RMR by ten Haaf & Weijs 2014 (the most accurate in athletes, ±10% for 80% of them — O'Neill 2023; Mifflin
-  // reads low) × a non-training PAL (1.4 office … 1.7 on your feet; sport is never in it, or it counts twice) + each
-  // session's net cost × 1.1 (TEF). Net = gross − 1 MET, gross from distance for runs (~1 kcal/kg/km) or the 2024 Adult
-  // Compendium MET by sport and easy/quality. Protein 1.6 g/kg (Morton 2018), 1.8 on days with ≥90 min of endurance or
-  // two sessions (Kato 2016). Carbs 4 g/kg at rest + ~1 g/kg an hour of easy endurance, ×1.5 for quality, 0.5 for
-  // strength and climbing, capped at 8 (Thomas, Erdman, Burke 2016); up to 10 only when fat would pass 35%. Fat is what's left: at least max(0.8 g/kg, 20%),
-  // at most 35% (only past that does energy go to carbs — v64 spilled over 30% into carbs and put an easy run + easy
-  // climbing day at 6 g/kg, above the 3–5 / 5–7 bands for such a day). Without sex, height or birth year it assumes 35 y, 172 cm, the sex term halved.
+  // The day's plan (v66–67, knowledge/reports/Расчёт калорий и КБЖУ.md). Calories come from what the day costs, not from
+  // the macros: RMR by Mifflin-St Jeor × a non-training PAL (1.3 remote, few steps … 1.7 on your feet; sport is never in
+  // it, or it counts twice) + each session's net cost × 0.75. Mifflin, not ten Haaf (v64–65): ten Haaf is fitted on
+  // competitive athletes 18–35 and read ~10% high for amateurs — on fully logged days at a steady weight people here ate
+  // ~2 400, the formula said ~2 700. Training energy counts at 75%: TEF adds ~10%, but ~28% comes back as less movement the
+  // rest of the day (doubly labelled water, Careau 2021) and estimates by sport run high. Net = gross − 1 MET; gross from
+  // distance for runs (~1 kcal/kg/km), else the 2024 Adult Compendium MET by sport and easy/quality.
+  // Then each person's own data (calibrate): intake on fully logged days against the weight trend, after 2+ weeks.
+  // Protein 1.6 g/kg (Morton 2018), 1.8 on days with ≥90 min of endurance or two sessions (Kato 2016). Carbs 4 g/kg at
+  // rest + ~1 g/kg an hour of easy endurance, ×1.5 for quality, 0.5 for strength and climbing, capped at 8 (Thomas,
+  // Erdman, Burke 2016). Fat is what's left: at least max(0.8 g/kg, 20%), at most 35%; only past that does energy go to
+  // carbs (up to 10 g/kg), and a small day takes carbs down to 3 g/kg. Without sex, height or birth year: 35 y, 172 cm,
+  // the sex term halved.
   const MET = {run: [9.3, 11.5], bike: [6.8, 10], swim: [6, 9], gym: [3.5, 5.5], climb: [5.8, 8], hike: [5.3, 7.8], walk: [2.5, 2.5]};
   const CARB_H = {run: 1, bike: 1, swim: 1, hike: 0.7, gym: 0.5, climb: 0.5};
   const ENDUR = {run: 1, bike: 1, swim: 1, hike: 1};
-  // Training energy counts at 0.8 × 1.1: TEF on top, but ~20–30% of it is given back by moving less the rest of the day
-  // (doubly labelled water, Careau 2021: ~28% compensated) — without this an easy run + easy climbing day came out ~200 kcal
-  // over and the surplus spilled into carbs.
-  const EX = 0.88;
+  const EX = 0.75, PALS = [1.3, 1.4, 1.55, 1.7];
   const profileFull = () => !!(F.sex && F.height && F.born);
   function rmr() {
-    const h = (F.height || (F.sex === 'f' ? 165 : F.sex === 'm' ? 178 : 172)) / 100;
-    const age = F.born ? Math.max(16, Math.min(90, new Date().getFullYear() - F.born)) : 35, sex = F.sex === 'm' ? 1 : F.sex === 'f' ? 0 : 0.5;
-    return 11.936 * F.weight + 587.728 * h - 8.129 * age + 191.027 * sex + 29.279;
+    const h = F.height || (F.sex === 'f' ? 165 : F.sex === 'm' ? 178 : 172);
+    const age = F.born ? Math.max(16, Math.min(90, new Date().getFullYear() - F.born)) : 35, sex = F.sex === 'm' ? 5 : F.sex === 'f' ? -161 : -78;
+    return 10 * F.weight + 6.25 * h - 5 * age + sex;
   }
   // A session's cost over resting, kcal: runs with a distance by the km, the rest by MET × kg × hours; climbing counts
   // ~70% of the time as moving (the rests between routes).
@@ -45,13 +53,47 @@
     const gross = sp === 'run' && x.act?.km ? w * x.act.km : (MET[sp] || [4, 5])[q] * w * min / 60 * (sp === 'climb' ? 0.7 : 1);
     return Math.max(0, gross - w * min / 60);
   }
-  function targets(sessions) {
+  // ---- calibration: what this person's own logs and scale say (Hall 2011; MacroFactor-style, simplified) ----
+  // Over the last 28 days: days logged in full (≥3 meals and ≥50% of the day's formula target — partial days are left out,
+  // never counted as zero), and the weight trend from weigh-ins (least-squares slope; 7 700 kcal a kg is fine for a
+  // 2–4-week slope). Real expenditure ≈ average intake − slope × 7 700. Its ratio to the formula's average for the same
+  // days scales the day's calories, clamped to 0.8–1.2, and phased in: none before 10 full days and 2 weigh-ins 10+ days
+  // apart, full weight from 21 full days. A steady under-logging is absorbed by the ratio (the target is then in the
+  // person's own logging currency). Kept on F.cal, recomputed once a day and on every new weigh-in.
+  const CAL_DAYS = 28;
+  function calibrate(force) {
+    const today = todayStr();
+    if (!force && F.cal?.on === today) return F.cal;
+    const from = ymd(addDays(parseYmd(today), -CAL_DAYS)), full = [];
+    for (let i = 1; i <= CAL_DAYS; i++) {
+      const dd = ymd(addDays(parseYmd(today), -i)), d = F.log[dd];
+      if (!d || (d.m || []).length < 3) continue;
+      const t = targets(sessionsOn(dd), true), e = eaten(d);
+      if (t && e.kcal >= t.kcal * 0.5) full.push({e: e.kcal, t: t.kcal});
+    }
+    const ws = Object.entries(F.wlog || {}).filter(([d]) => d >= from && d <= today).sort(([a], [b]) => a < b ? -1 : 1);
+    const span = ws.length >= 2 ? (parseYmd(ws.at(-1)[0]) - parseYmd(ws[0][0])) / 864e5 : 0;
+    let k = 1, wt = 0, tdee = null, slope = null;
+    if (full.length >= 10 && span >= 10) {
+      const xs = ws.map(([d]) => (parseYmd(d) - parseYmd(ws[0][0])) / 864e5), ys = ws.map(([, v]) => v);
+      const mx = xs.reduce((a, b) => a + b, 0) / xs.length, my = ys.reduce((a, b) => a + b, 0) / ys.length;
+      slope = xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0) / xs.reduce((a, x) => a + (x - mx) ** 2, 0); // kg a day
+      const eAvg = full.reduce((a, x) => a + x.e, 0) / full.length, tAvg = full.reduce((a, x) => a + x.t, 0) / full.length;
+      tdee = eAvg - slope * 7700;
+      wt = Math.min(1, full.length / 21);
+      k = 1 + (Math.max(0.8, Math.min(1.2, tdee / tAvg)) - 1) * wt;
+    }
+    F.cal = {on: today, k: Math.round(k * 1000) / 1000, wt, days: full.length, weighs: ws.length, span: Math.round(span), tdee: tdee && Math.round(tdee), slope: slope && Math.round(slope * 7000) / 1000};
+    return F.cal;
+  }
+  function targets(sessions, raw) {
     if (!F.weight) return null;
     const w = F.weight, ss = sessions.filter(x => x.status === 'planned' || x.status === 'done');
     const sp = x => KINDS[x.kind]?.sport, mins = x => x.act?.min ?? x.min ?? 0;
     const min = ss.reduce((t, x) => t + mins(x), 0), endur = ss.filter(x => ENDUR[sp(x)]).reduce((t, x) => t + mins(x), 0);
-    const base = rmr(), pal = F.pal || 1.4, burn = Math.round(ss.reduce((t, x) => t + sessionKcal(x, w), 0));
-    let kcal = base * pal + burn * EX;
+    const base = rmr(), pal = PALS.includes(F.pal) ? F.pal : 1.4, burn = Math.round(ss.reduce((t, x) => t + sessionKcal(x, w), 0));
+    const cal = raw ? {k: 1} : calibrate();
+    let kcal = (base * pal + burn * EX) * cal.k;
     const pk = endur >= 90 || ss.length >= 2 ? 1.8 : 1.6;
     let ck = 4;
     for (const x of ss) ck += mins(x) / 60 * (CARB_H[sp(x)] || 0) * (/_q$/.test(x.kind) ? 1.5 : 1); // intervals and tempo burn more carbs an hour
@@ -59,11 +101,12 @@
     let p = w * pk, c = w * ck, f = (kcal - 4 * p - 4 * c) / 9;
     const fmin = Math.max(0.8 * w, 0.2 * kcal / 9), fmax = 0.35 * kcal / 9;
     if (f < fmin) { f = fmin; c = Math.max(3 * w, (kcal - 4 * p - 9 * f) / 4); } // a small day: carbs give way down to 3 g/kg
-    else if (f > fmax) { const add = Math.min((f - fmax) * 9 / 4, Math.max(0, 10 * w - c)); c += add; f -= add * 4 / 9; } // over 35%: into carbs, up to 10 g/kg (the very-long-day band)
+    else if (f > fmax) { const add = Math.min((f - fmax) * 9 / 4, Math.max(0, 10 * w - c)); c += add; f -= add * 4 / 9; } // over 35%: into carbs, up to 10 g/kg
     p = Math.round(p); c = Math.round(c); f = Math.round(f);
     kcal = Math.round((4 * (p + c) + 9 * f) / 10) * 10;
-    return {kcal, p, f, c, min, ck: Math.round(c / w * 2) / 2, pk, burn, rmr: Math.round(base), pal, full: profileFull()};
+    return {kcal, p, f, c, min, ck: Math.round(c / w * 2) / 2, pk, burn, train: Math.round(burn * EX), rmr: Math.round(base), pal, full: profileFull(), cal};
   }
+  const weighedRecently = () => Object.keys(F.wlog || {}).some(d => d > ymd(addDays(parseYmd(todayStr()), -7)));
   const eaten = d => {
     const t = {kcal: 0, p: 0, f: 0, c: 0};
     for (const m of d.m || []) { t.kcal += m.kcal; t.p += m.p; t.f += m.f; t.c += m.c; }
@@ -133,7 +176,7 @@
     if (!cloud.client || !cloud.user || !on()) return;
     pulled = true;
     const {data} = await cloud.client.from('training_food').select('data').eq('user_id', cloud.user.id).maybeSingle();
-    if (data?.data && (data.data.at || 0) > (F.at || 0)) { F = data.data; try { localStorage.setItem(KEY, JSON.stringify(F)); } catch {} render(); }
+    if (data?.data && (data.data.at || 0) > (F.at || 0)) { F = data.data; const old = (F.tv || 0) < 67; migrate(); if (old) save(); else { try { localStorage.setItem(KEY, JSON.stringify(F)); } catch {} } render(); }
     else if (F.at && (!data?.data || (data.data.at || 0) < F.at)) push();
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && cloud.user) pull(); });
@@ -189,6 +232,17 @@
   }
 
   const head = (cur, title, sub) => `<header class="nav"><div class="nav-row"><span></span><span class="nav-right"><button class="nav-btn icon-btn" data-a="settings" aria-label="${L('Настройки', 'Settings')}">${icon('gear', 22)}</button></span></div>${tabs(cur)}<h1>${title}<span class="sub">${esc(sub)}</span></h1></header>`;
+  // Where the day's number comes from, in one line, and how far the calibration has got.
+  function whyLine(T) {
+    const c = T.cal, n = x => String(x).replace('.', ',');
+    const calRu = c.wt > 0 ? ` Подстроено по твоим весу и еде за ${c.days} дн.: ×${n(c.k)}.` : ` Калибровка по весу и еде: ${Math.min(c.days, 10)}/10 полных дней, ${c.span >= 10 ? 'вес ок' : 'нужны взвешивания 10+ дней'}.`;
+    const calEn = c.wt > 0 ? ` Tuned to your weight and food over ${c.days} days: ×${c.k}.` : ` Calibration from weight and food: ${Math.min(c.days, 10)}/10 full days, ${c.span >= 10 ? 'weight ok' : 'needs weigh-ins 10+ days apart'}.`;
+    return L(`Обмен ${fmt(T.rmr)} × ${n(T.pal)} (быт)${T.train ? ` + тренировки ~${fmt(T.train)}` : ''} ккал. Углеводы ${n(T.ck)} г/кг${T.min ? ' (по длительности и интенсивности)' : ''}, белок ${n(T.pk)}, жиры — остаток.${calRu}${T.full ? '' : ' Точнее с полом, ростом и годом рождения в настройках.'}`,
+      `Resting ${fmt(T.rmr)} × ${T.pal} (daily life)${T.train ? ` + training ~${fmt(T.train)}` : ''} kcal. Carbs ${T.ck} g/kg${T.min ? ' (by duration and intensity)' : ''}, protein ${T.pk}, fat the rest.${calEn}${T.full ? '' : ' Sharper with sex, height and birth year in settings.'}`);
+  }
+  // Once a week: a weigh-in, so the day's number can follow the person rather than the formula.
+  const weighCard = () => weighedRecently() ? '' : `<section class="card fweigh"><label class="field">${L('Вес сегодня, кг — раз в неделю, утром: по нему норма подстроится под тебя', 'Weight today, kg — once a week, in the morning: the target tunes itself to you')}<input data-food="weight" type="number" inputmode="decimal" min="35" max="200" step="0.1" placeholder="${esc(F.weight || 75)}"></label></section>`;
+
   function screen(v) {
     if (!on()) { TrainApp.view.v = 'week'; return ''; }
     return v === 'stats' ? stats() : v === 'today' ? todayScreen() : dayScreen();
@@ -207,7 +261,8 @@
           <div class="fh-num"><b>${fmt(E.kcal)}</b><span class="muted">${L('из', 'of')} ${fmt(T.kcal)} ${L('ккал', 'kcal')}</span></div></div>
         <p class="fh-left${left < 0 ? ' over' : ''}">${left >= 0 ? L(`Осталось ${fmt(left)} ккал`, `${fmt(left)} kcal left`) : L(`На ${fmt(-left)} ккал больше нормы`, `${fmt(-left)} kcal over`)}</p>
         <div class="mlist">${MAC().map(([k, n, hue]) => meter(n, E[k], T[k], hue, L(' г', ' g'))).join('')}</div>
-        <p class="hint fh-why">${L(`Обмен ${fmt(T.rmr)} × ${String(T.pal).replace('.', ',')} (быт)${T.burn ? ` + тренировки ~${fmt(Math.round(T.burn * 0.88))}` : ''} ккал. Углеводы ${String(T.ck).replace('.', ',')} г/кг${T.min ? ' (по длительности и интенсивности)' : ''}, белок ${String(T.pk).replace('.', ',')}, жиры — остаток. Точность ±10–15%${T.full ? '' : '; точнее с полом, ростом и годом рождения в настройках'}.`, `Resting ${fmt(T.rmr)} × ${T.pal} (daily life)${T.burn ? ` + training ~${fmt(Math.round(T.burn * 0.88))}` : ''} kcal. Carbs ${T.ck} g/kg${T.min ? ' (by duration and intensity)' : ''}, protein ${T.pk}, fat the rest. ±10–15%${T.full ? '' : '; sharper with sex, height and birth year in settings'}.`)}</p></section>`;
+        <p class="hint fh-why">${whyLine(T)}</p></section>`;
+      if (isToday) h += weighCard();
     } else h += `<section class="card fh"><label class="field">${L('Вес, кг — и покажу норму калорий и БЖУ на день', 'Weight, kg — for the day’s calorie and macro targets')}<input data-food="weight" type="number" inputmode="decimal" min="35" max="200" step="0.5" placeholder="75"></label><p class="hint" style="margin:8px 0 0">${L('Еду по фото или описанию оценивает ИИ (Claude): фото уходит на оценку и не хранится, остаётся только результат.', 'Meals by photo or text are estimated by AI (Claude): the photo is sent for the estimate and not kept, only the result is.')}</p></section>`;
     // fuel around the day's session
     const fuel = fuelFor(ss);
@@ -422,7 +477,7 @@
         <label class="field">${L('Пол', 'Sex')}<select data-food="sex"><option value="">—</option><option value="m"${F.sex === 'm' ? ' selected' : ''}>${L('мужской', 'male')}</option><option value="f"${F.sex === 'f' ? ' selected' : ''}>${L('женский', 'female')}</option></select></label></div>
       <div class="wiz-row"><label class="field">${L('Рост, см', 'Height, cm')}<input data-food="height" type="number" inputmode="numeric" min="130" max="220" step="1" value="${esc(F.height || '')}" placeholder="178"></label>
         <label class="field">${L('Год рождения', 'Birth year')}<input data-food="born" type="number" inputmode="numeric" min="1930" max="2012" step="1" value="${esc(F.born || '')}" placeholder="1990"></label></div>
-      <div class="wiz-row"><label class="field">${L('День без тренировок', 'A day without training')}<select data-food="pal">${[[1.4, L('в основном сижу', 'mostly sitting')], [1.55, L('много хожу', 'walk a lot')], [1.7, L('весь день на ногах', 'on my feet all day')]].map(([v, n]) => `<option value="${v}"${(F.pal || 1.4) === v ? ' selected' : ''}>${n}</option>`).join('')}</select></label></div>
+      <div class="wiz-row"><label class="field">${L('День без тренировок', 'A day without training')}<select data-food="pal">${[[1.3, L('удалёнка, мало хожу', 'remote, few steps')], [1.4, L('в основном сижу', 'mostly sitting')], [1.55, L('много хожу', 'walk a lot')], [1.7, L('весь день на ногах', 'on my feet all day')]].map(([v, n]) => `<option value="${v}"${(F.pal || 1.4) === v ? ' selected' : ''}>${n}</option>`).join('')}</select></label></div>
       <div class="list">${F.supps.map((x, i) => `<div class="row"><span class="t"><b>${esc(x.name)}${x.dose ? ' · ' + esc(x.dose) : ''}</b><span>${x.days ? x.days.map(d => D[d]).join(', ') : L('каждый день', 'every day')}</span></span><button class="nav-btn" data-a="food-s-del" data-i="${i}" style="color:var(--danger)">${L('Убрать', 'Remove')}</button></div>`).join('')}</div>
       <form id="suppForm" class="wiz-row" style="padding-top:8px"><label class="field">${L('Добавка', 'Supplement')}<input id="suppName" placeholder="${L('Омега-3', 'Omega-3')}" maxlength="30" required></label><label class="field">${L('Доза', 'Dose')}<input id="suppDose" placeholder="1 г" maxlength="30"></label></form>
       <div class="stack"><button class="btn quiet" type="submit" form="suppForm">${L('Добавить', 'Add')}</button></div>`;
@@ -467,14 +522,15 @@
       Object.assign(x, {grams: g, kcal: r(x.kcal), p: r(x.p), f: r(x.f), c: r(x.c)}); m.fixed = true; retotal(m); save(); return true;
     }
     const k = el.dataset?.food, n = +String(el.value).replace(',', '.');
+    if (['sex', 'height', 'born', 'pal'].includes(k)) F.cal = null;
     if (k === 'sex') { F.sex = ['m', 'f'].includes(el.value) ? el.value : null; save(); return true; }
     if (k === 'height') { F.height = n >= 130 && n <= 220 ? Math.round(n) : null; save(); return true; }
     if (k === 'born') { F.born = n >= 1930 && n <= 2012 ? Math.round(n) : null; save(); return true; }
-    if (k === 'pal') { F.pal = [1.4, 1.55, 1.7].includes(n) ? n : 1.4; save(); return true; }
+    if (k === 'pal') { F.pal = PALS.includes(n) ? n : 1.4; save(); return true; }
     if (k !== 'weight') return false;
     // every weigh-in is kept by date: the series a later version calibrates the day's target from (weight trend + intake)
-    const v = Math.round(n * 2) / 2; F.weight = v >= 35 && v <= 200 ? v : null;
-    if (F.weight) { F.wlog = F.wlog || {}; F.wlog[todayStr()] = F.weight; }
+    const v = Math.round(n * 10) / 10; F.weight = v >= 35 && v <= 200 ? v : null;
+    if (F.weight) { F.wlog = F.wlog || {}; F.wlog[todayStr()] = F.weight; calibrate(true); }
     save(); return true;
   }
   document.addEventListener('submit', ev => {
