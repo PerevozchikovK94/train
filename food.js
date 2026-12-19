@@ -220,7 +220,8 @@
   // Three tabs at the top, for the person the add-on is on for.
   function tabs(cur) {
     if (!on()) return '';
-    return `<div class="tabs3" role="tablist">${[['today', L('Сегодня', 'Today')], ['week', L('Неделя', 'Week')], ['food', L('Еда', 'Food')], ['stats', L('Анализ', 'Insights')]].map(([v, n]) => `<button role="tab" data-a="food-tab" data-v="${v}" aria-selected="${cur === v}">${n}</button>`).join('')}</div>`;
+    const T = [['today', L('Сегодня', 'Today')], ['week', L('Неделя', 'Week')], ['food', L('Еда', 'Food')], ...(climber() ? [['climb', L('Стена', 'Climb')]] : []), ['stats', L('Анализ', 'Insights')]];
+    return `<div class="tabs3" role="tablist" style="--n:${T.length}">${T.map(([v, n]) => `<button role="tab" data-a="food-tab" data-v="${v}" aria-selected="${cur === v}">${n}</button>`).join('')}</div>`;
   }
   // On the Week tab: two lines — calories and protein against the day's target; a tap opens Food.
   function weekRow(wk, week, ti) {
@@ -243,9 +244,42 @@
   // Once a week: a weigh-in, so the day's number can follow the person rather than the formula.
   const weighCard = () => weighedRecently() ? '' : `<section class="card fweigh"><label class="field">${L('Вес сегодня, кг — раз в неделю, утром: по нему норма подстроится под тебя', 'Weight today, kg — once a week, in the morning: the target tunes itself to you')}<input data-food="weight" type="number" inputmode="decimal" min="35" max="200" step="0.1" placeholder="${esc(F.weight || 75)}"></label></section>`;
 
+  // ---------- «Стена»: a tiny climbing log ----------
+  // The watch runs a strength activity for the time and heart rate; here each route or problem is one tap: the grade
+  // (French/Font, the last one stays picked) and «залез» or «не залез». Kept with the food data, so it syncs.
+  // The tab shows for people who climb (climbing in the plan's sports, in the last 8 weeks, or anything logged here).
+  const GRADES = ['4', '5a', '5b', '5c', '6a', '6a+', '6b', '6b+', '6c', '6c+', '7a', '7a+', '7b', '7b+', '7c', '7c+', '8a'];
+  const gi = g => GRADES.indexOf(g);
+  function climber() {
+    if (F.climb && Object.keys(F.climb.log || {}).length) return true;
+    const st = TrainApp.state;
+    if ((st.plan?.sports || []).includes('climb')) return true;
+    const from = ymd(addDays(parseYmd(todayStr()), -56));
+    return Object.entries(st.weeks || {}).some(([wk, w]) => wk >= ymd(mondayOf(parseYmd(from))) && (w.sessions || []).some(x => x.kind === 'climb' && x.status !== 'dropped'));
+  }
+  // A re-render puts the grade strip back at its start: bring the picked grade into view again.
+  const clScroll = () => setTimeout(() => document.querySelector('.cl-g.on')?.scrollIntoView?.({inline: 'center', block: 'nearest'}), 0);
+  const climbDay = d => { F.climb = F.climb || {log: {}, g: '6a'}; F.climb.log[d] = F.climb.log[d] || []; return F.climb.log[d]; };
+  function climbSum(rs) {
+    const sent = rs.filter(r => r.ok), top = sent.reduce((m, r) => gi(r.g) > gi(m) ? r.g : m, null);
+    return {n: rs.length, sent: sent.length, top};
+  }
+  function climbScreen() {
+    const today = todayStr(), rs = (F.climb?.log?.[today] || []), cur = F.climb?.g || '6a', S = climbSum(rs);
+    let h = `<main class="screen climb-screen">${head('climb', L('Стена', 'Climb'), L('Каждая трасса — один тап', 'One tap per route'))}`;
+    h += `<section class="card cl-card"><div class="cl-grades" role="radiogroup" aria-label="${L('Категория', 'Grade')}">${GRADES.map(g => `<button role="radio" aria-checked="${g === cur}" class="cl-g${g === cur ? ' on' : ''}" data-a="cl-grade" data-g="${g}">${g}</button>`).join('')}</div>
+      <div class="cl-acts"><button class="cl-btn ok" data-a="cl-log" data-ok="1">✓ ${L('Залез', 'Sent')} ${esc(cur)}</button><button class="cl-btn no" data-a="cl-log" data-ok="0">✗ ${L('Не залез', 'Fell')}</button></div></section>`;
+    if (rs.length) {
+      h += `<div class="section-title">${L('Сегодня', 'Today')} · ${S.sent}/${S.n}${S.top ? ` · ${L('макс', 'top')} ${S.top}` : ''}</div><div class="cl-list">${rs.map((r, i) => `<span class="cl-chip ${r.ok ? 'ok' : 'no'}">${r.ok ? '✓' : '✗'} ${esc(r.g)}<button data-a="cl-del" data-i="${i}" aria-label="${L('Убрать', 'Remove')} ${esc(r.g)}">×</button></span>`).join('')}</div>`;
+    }
+    const past = Object.entries(F.climb?.log || {}).filter(([d, l]) => d < today && l.length).sort(([a], [b]) => a < b ? 1 : -1).slice(0, 8);
+    if (past.length) h += `<div class="section-title">${L('Прошлые сессии', 'Past sessions')}</div><div class="list">${past.map(([d, l]) => { const x = climbSum(l); return `<div class="row"><span class="t"><b>${parseYmd(d).toLocaleDateString(L('ru-RU', 'en-GB'), {weekday: 'short', day: 'numeric', month: 'short'})}</b><span>${x.n} ${L('трасс', 'routes')} · ${x.sent} ${L('залез', 'sent')}</span></span><span class="v"><b>${x.top || '—'}</b><span>${L('макс', 'top')}</span></span></div>`; }).join('')}</div>`;
+    return h + '</main>';
+  }
+
   function screen(v) {
     if (!on()) { TrainApp.view.v = 'week'; return ''; }
-    return v === 'stats' ? stats() : v === 'today' ? todayScreen() : dayScreen();
+    return v === 'stats' ? stats() : v === 'today' ? todayScreen() : v === 'climb' ? climbScreen() : dayScreen();
   }
 
   // ---------- «Еда»: the day ----------
@@ -493,7 +527,7 @@
     if (a === 'food-p') { day(curDay()).p.push(+el.dataset.g); save(); return true; }
     if (a === 'food-p-undo') { day(curDay()).p.pop(); save(); return true; }
     if (a === 'food-s') { const d = day(curDay()), id = el.dataset.id; if (d.s[id]) delete d.s[id]; else d.s[id] = true; save(); return true; }
-    if (a === 'food-tab') { TrainApp.view.v = ['today', 'food', 'stats'].includes(el.dataset.v) ? el.dataset.v : 'week'; vd = null; pick = null; render(); fabRender(); window.scrollTo(0, 0); return true; }
+    if (a === 'food-tab') { TrainApp.view.v = ['today', 'food', 'stats', 'climb'].includes(el.dataset.v) ? el.dataset.v : 'week'; vd = null; pick = null; render(); fabRender(); window.scrollTo(0, 0); if (TrainApp.view.v === 'climb') clScroll(); return true; }
     if (a === 'food-goto') { vd = el.dataset.d === todayStr() ? null : el.dataset.d; render(); return true; }
     if (a === 'food-period') { period = +el.dataset.p; pick = null; render(); return true; }
     if (a === 'food-pick') { pick = pick === el.dataset.k ? null : el.dataset.k; render(); return true; }
@@ -510,6 +544,9 @@
     if (a === 'food-m-del') { day(curDay()).m.splice(+el.dataset.i, 1); edit = null; save(); return true; }
     if (a === 'food-m-edit') { const i = +el.dataset.i, date = curDay(); edit = edit && edit.date === date && edit.i === i ? null : {date, i}; render(); if (edit) setTimeout(() => document.querySelector('.fedit')?.scrollIntoView({block: 'nearest', behavior: 'smooth'}), 30); return true; }
     if (a === 'food-it-del') { const m = mealOf(); if (m) { m.items.splice(+el.dataset.j, 1); if (!m.items.length) { F.log[edit.date].m.splice(edit.i, 1); edit = null; } else { m.fixed = true; retotal(m); } save(); } return true; }
+    if (a === 'cl-grade') { climbDay(todayStr()); F.climb.g = el.dataset.g; save(); clScroll(); return true; }
+    if (a === 'cl-log') { const l = climbDay(todayStr()); l.push({g: F.climb.g || '6a', ok: el.dataset.ok === '1', at: Date.now()}); save(); clScroll(); return true; }
+    if (a === 'cl-del') { const l = climbDay(todayStr()); l.splice(+el.dataset.i, 1); save(); return true; }
     if (a === 'food-s-del') { F.supps.splice(+el.dataset.i, 1); save(); return true; }
     return false;
   }
@@ -568,8 +605,21 @@
 .food-fab-btn.busy{display:flex;align-items:center;gap:8px}
 .fs-spin{width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:fsspin .8s linear infinite}
 @keyframes fsspin{to{transform:rotate(360deg)}}
+.cl-card{display:flex;flex-direction:column;gap:14px}
+.cl-grades{display:flex;gap:6px;overflow-x:auto;padding:2px;scrollbar-width:none;scroll-snap-type:x proximity}
+.cl-grades::-webkit-scrollbar{display:none}
+.cl-g{flex:none;min-width:48px;height:44px;border-radius:12px;background:var(--fill);color:var(--ink);font-weight:600;font-size:16px;scroll-snap-align:center}
+.cl-g.on{background:var(--climb,var(--accent));color:var(--bg)}
+.cl-acts{display:grid;grid-template-columns:1.4fr 1fr;gap:10px}
+.cl-btn{min-height:64px;border-radius:16px;font-size:18px;font-weight:700}
+.cl-btn.ok{background:var(--accent);color:var(--bg)}
+.cl-btn.no{background:var(--fill);color:var(--ink)}
+.cl-list{display:flex;flex-wrap:wrap;gap:6px}
+.cl-chip{display:inline-flex;align-items:center;gap:4px;padding:6px 4px 6px 10px;border-radius:10px;font-size:15px;font-weight:600;background:var(--fill)}
+.cl-chip.ok{color:var(--accent)}.cl-chip.no{color:var(--muted)}
+.cl-chip button{width:26px;height:26px;border-radius:13px;color:var(--muted);font-size:17px;background:none}
 .food-fab-panel{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:8px;width:min(320px,calc(100vw - 32px));box-shadow:0 10px 30px rgba(0,0,0,.3)}
-.tabs3{display:grid;grid-template-columns:repeat(4,1fr);background:var(--fill);border-radius:12px;padding:3px;margin:6px 0 4px}
+.tabs3{display:grid;grid-template-columns:repeat(var(--n,4),1fr);background:var(--fill);border-radius:12px;padding:3px;margin:6px 0 4px}
 .tabs3 button{min-height:36px;border-radius:9px;font-size:15px;font-weight:600;color:var(--ink-2)}
 .tabs3 button[aria-selected="true"]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .arc{display:block;overflow:visible}
@@ -716,7 +766,7 @@
     return [...by.values()].sort((a, b) => b.n - a.n || b.m.at - a.m.at).slice(0, n).map(x => x.m);
   }
   function fabRender() {
-    fab.hidden = !on() || !!document.querySelector('.settings') || TrainApp.view.v === 'stats';
+    fab.hidden = !on() || !!document.querySelector('.settings') || TrainApp.view.v === 'stats' || TrainApp.view.v === 'climb';
     fab.classList.toggle('low', !!$('#cmd')?.hidden);
     const rep = fabOpen ? frequent(6) : [];
     fab.classList.toggle('open', fabOpen);
@@ -739,7 +789,7 @@
   setInterval(() => {
     if (!pulled && cloud.user && cloud.me) pull();
     if (on() !== wasOn) { wasOn = on(); if (wasOn && !opened && TrainApp.view.v === 'week') { TrainApp.view.v = 'today'; TrainApp.loadWellness?.(); } opened = true; render(); }
-    const want = on() && !document.querySelector('.settings') && TrainApp.view.v !== 'stats'; if (fab.hidden === want) fabRender();
+    const want = on() && !document.querySelector('.settings') && TrainApp.view.v !== 'stats' && TrainApp.view.v !== 'climb'; if (fab.hidden === want) fabRender();
   }, 400);
   window.TrainFood = {weekRow, screen, tabs, settings, workoutFuel, briefLine, click, change, fabRender, get data() { return F; }, estimate, fixMeal, targets}; // the last three for tests
   render();

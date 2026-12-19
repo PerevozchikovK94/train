@@ -2678,7 +2678,7 @@ function toast(msg) { const el = $('#toast'); el.textContent = msg; el.hidden = 
 
 function render() {
   const app = $('#app');
-  app.innerHTML = ['today', 'food', 'stats'].includes(view.v) && window.TrainFood ? window.TrainFood.screen(view.v) : view.v === 'settings' ? settingsHTML() : view.v === 'program' ? programHTML() : weekHTML();
+  app.innerHTML = ['today', 'food', 'stats', 'climb'].includes(view.v) && window.TrainFood ? window.TrainFood.screen(view.v) : view.v === 'settings' ? settingsHTML() : view.v === 'program' ? programHTML() : weekHTML();
   // With the assistant the command bar goes: the chat button (bottom left) takes requests and plan changes alike.
   $('#cmd').hidden = view.v !== 'week' || !!cloud.ai;
   chatFabRender();
