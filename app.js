@@ -1314,6 +1314,16 @@ function garminCtx() {
 }
 const zonesCtx = () => { const z = state.zones || {}, ep = typeof easyPace === 'function' ? easyPace() : null; const thr = effThr(); return {mode: zMode(), ftp_w: effFtp(), run_threshold_pace: thr ? paceFmt(thr) : null, heart_rate: hrTargets() ? (t => ({watch_zones_top: {Z1: t.b[0], Z2: t.b[1], Z3: t.b[2], Z4: t.b[3]}, easy_max: t.lt1, steady_max: t.steady, tempo: t.tempo, threshold: t.thr, hard_from: t.intervals, max_hr_est: t.max, usual_easy_run_hr: t.usual}))(hrTargets()) : null, usual_run_pace_garmin: ep ? paceFmt(ep) : null, note: 'в detail пиши пульс в ударах из heart_rate словами «Лёгкий/Ровный/Темп/Порог/Тяжёлый» (например «Лёгкий, пульс до 147»), а не названия зон Z1–Z5: зоны на часах у человека свои; если heart_rate нет — RPE и разговорный тест'}; };
 const templateCtx = () => state.template.map(t => ({day: DAYS_RU[t.day], kind: KINDS[t.kind].ru, min: t.min, tod: t.tod, anchor: t.anchor, ...(t.detail ? {detail: t.detail} : {})}));
+// For the assistant: last night against the person's own baseline, what the app already offered, and what was done today.
+function readyCtx() {
+  const r = readiness(); if (!r) return 'нет данных сна и HRV за эту ночь';
+  const a = readyAdvice(), n = r.night, wk = ymd(mondayOf(new Date())), eased = state.weeks[wk]?.sessions.find(x => x.day === todayIdx(wk) && x.eased);
+  return {source: r.source, night: n.date, sleep_min: n.sleepMin ?? null, hrv: n.hrv ?? null, rhr: n.rhr ?? null, readiness_score: n.readiness ?? null,
+    below_usual: r.reasons.map(x => x.text),
+    ...(a?.s ? {offered: {session: KINDS[a.s.kind].ru, first: a.first === 'ease' ? 'облегчить' : 'перенести'}} : {}),
+    ...(state.local.readyKeep === todayStr() ? {user_kept_plan: true} : {}),
+    ...(eased ? {eased_today: `${KINDS[eased.eased.kind].ru} → ${KINDS[eased.kind].ru}, ${eased.min} мин`} : {})};
+}
 function chatContext(focus) {
   const wk = view.wk, week = state.weeks[wk], ti = todayIdx(wk), now = new Date(), cur = ymd(mondayOf(now)), nwk = ymd(addDays(mondayOf(now), 7));
   const prop = state.proposals[nwk];
@@ -1321,6 +1331,7 @@ function chatContext(focus) {
     today: {date: todayStr(), weekday: DAYS_RU[(now.getDay() + 6) % 7], time: hm(nowMin())},
     plan_week: {monday: wk, relation: ti < 0 ? 'будущая' : ti > 6 ? 'прошедшая' : 'текущая', ...(week?.planNote ? {idea: week.planNote} : {}), sessions: week ? week.sessions.map(s => sessCtx(s, wk)) : [], away: week?.away || [], sick: week?.sick || [], calendar_busy: busyCtx(wk), recent_changes: (week?.log || []).slice(0, 5).map(e => ({text: e.text, lines: e.lines}))},
     pain: painCtx(),
+    readiness: readyCtx(),
     garmin: garminCtx(),
     plan: state.plan ? {...answersCtx(state.plan), summary: state.plan.summary, since: state.plan.start, ...(state.plan.outlook ? {outlook: state.plan.outlook.headline, outlook_this_week: outlookWeek(wk)} : {})} : 'план не собран',
     template: templateCtx(),
