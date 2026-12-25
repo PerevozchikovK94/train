@@ -47,6 +47,7 @@
     const path = (k, w) => A[k] ? `<path d="${(frame === 1 ? B : A)[k]}" stroke-width="${w}">${still ? '' : anim('d', A[k], B[k], dur)}</path>` : '';
     const circ = (a, b, r, extra = '') => `<circle cx="${r1(a[0])}" cy="${r1(a[1])}" r="${r}" ${extra}>${still ? '' : anim('cx', r1(a[0]), r1(b[0]), dur) + anim('cy', r1(a[1]), r1(b[1]), dur)}</circle>`;
     const fixed = (E.props || []).map(p => p.t === 'box' ? `<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="1.5" class="sv-prop"/>`
+      : p.t === 'water' ? `<path d="M2 ${p.y} ${Array.from({length: 8}, (_, i) => `Q${r1(5.75 + i * 7.5)} ${p.y - 1.6} ${r1(9.5 + i * 7.5)} ${p.y}`).join(' ')}" class="sv-water"/>`
       : p.t === 'line' ? `<path d="${P(p.pts)}" class="sv-prop"/>` : '').join('');
     const moving = A.props.map((p, i) => {
       const q = B.props[i];
@@ -57,7 +58,7 @@
     }).join('');
     const h0 = frame === 1 ? B.head : A.head;
     return `<svg class="sv ${cls}" viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">`
-      + `<path d="M4 60.8 L60 60.8" class="sv-floor"/>${fixed}${path('leg', 2.6)}${path('body', 3)}${moving}${path('arm', 2.6)}`
+      + `${E.props?.some(p => p.t === 'water') ? '' : '<path d="M4 60.8 L60 60.8" class="sv-floor"/>'}${fixed}${path('leg', 2.6)}${path('body', 3)}${moving}${path('arm', 2.6)}`
       + `${circ(h0, B.head, HR, 'fill="currentColor" stroke="none"')}</svg>`;
   }
 
@@ -139,6 +140,37 @@
     y_raise: {f: [
       {hip: [36, 57.5], to: -90, hd: -86, foot: [62, 58.5], kb: 'y-', tf: [0, 2.5], hand: sh => [sh[0] - 14.5, sh[1] + 2], eb: 'y+'},
       {hip: [36, 57.5], to: -88, hd: -82, foot: [62, 58.5], kb: 'y-', tf: [0, 2.5], hand: sh => [sh[0] - 14, sh[1] - 5], eb: 'y+'}]},
+    // ---------- warm-up before a run: hips and pelvis ----------
+    leg_swing: {dur: 1.6, f: [
+      {hip: [31, 34], to: 0, foot: [31, 60], foot2: [49.5, 56], kb2: 'x+', tf2: [3, -1.5], hand: hang},
+      {hip: [31, 34], to: 2, foot: [31, 60], foot2: [12.5, 56], kb2: 'x+', tf2: [2.5, 1.5], hand: sh => [sh[0] + 3, sh[1] + 14.5]}]},
+    glute_bridge: {f: [
+      {hip: [31, 56.5], to: -97, hd: -100, foot: [44, 60], kb: 'y-', hand: [27, 59.5], eb: 'y-'},
+      {hip: [31, 46], to: -132, hd: -104, foot: [44, 60], kb: 'y-', hand: [27, 59.5], eb: 'y-'}]},
+    side_leg_raise: {f: [
+      {hip: [29, 57], to: 90, hd: 96, foot: [3.5, 57.5], kb: 'y+', tf: [-0.5, -3], foot2: [1, 55.5], kb2: 'y-', tf2: [-0.5, -3], hand: [52, 60], eb: 'y-'},
+      {hip: [29, 57], to: 90, hd: 96, foot: [3.5, 57.5], kb: 'y+', tf: [-0.5, -3], foot2: [5, 41], kb2: 'y-', tf2: [-1.5, -2.5], hand: [52, 60], eb: 'y-'}]},
+    bird_dog: {dur: 3, f: [
+      {hip: [25, 44], to: 90, hd: 100, foot: [13, 59.5], kb: 'y+', tf: [-3, 0.5], foot2: [13, 59.5], kb2: 'y+', tf2: [-3, 0.5], hand: [42, 60]},
+      {hip: [25, 44], to: 90, hd: 96, foot: [13, 59.5], kb: 'y+', tf: [-3, 0.5], foot2: [-1, 43], kb2: 'y-', tf2: [-1.5, -2.5], hand: sh => [sh[0] + 15, sh[1] - 1]}]},
+    march: {dur: 2.2, f: [
+      {...stand, foot2: [31, 60], hand: sh => [sh[0] + 3, sh[1] + 14.5]},
+      {hip: [32, 34], to: 0, foot: [32, 60], foot2: [43, 46], kb2: 'y-', tf2: [3, 0], hand: sh => [sh[0] - 6, sh[1] + 12]}]},
+    // ---------- swim drills: a side view at the surface (water line y = 30) ----------
+    catch_up: {props: [{t: 'water', y: 31}], f: [
+      {hip: [27, 34], to: 90, hd: 96, foot: [2, 33.5], kb: 'y+', tf: [-3, 0.5], hand: sh => [sh[0] + 15, sh[1] + 0.5]},
+      {hip: [27, 34], to: 90, hd: 96, foot: [2, 36.5], kb: 'y+', tf: [-3, 0.5], hand: sh => [sh[0] + 2, sh[1] + 14.8], eb: 'x+'}]},
+    fingertip_drag: {props: [{t: 'water', y: 31}], f: [
+      {hip: [27, 34], to: 90, hd: 96, foot: [2, 34], kb: 'y+', tf: [-3, 0.5], hand: sh => [sh[0] - 14.5, sh[1] - 0.5], eb: 'y-'},
+      {hip: [27, 34], to: 90, hd: 96, foot: [2, 35], kb: 'y+', tf: [-3, 0.5], hand: sh => [sh[0] + 9, sh[1] - 1], eb: 'y-'}]},
+    side_kick: {dur: 0.9, props: [{t: 'water', y: 31}], f: [
+      {hip: [27, 34], to: 90, hd: 84, foot: [2, 31], kb: 'y+', tf: [-3, 0.5], hand: sh => [sh[0] + 15, sh[1] + 0.5]},
+      {hip: [27, 34], to: 90, hd: 84, foot: [2, 38.5], kb: 'y+', tf: [-3, -0.5], hand: sh => [sh[0] + 15, sh[1] + 0.5]}]},
+    kick_board: {dur: 0.9, props: [{t: 'water', y: 31}, {t: 'box', x: 52, y: 31.5, w: 11, h: 2.6}], f: [
+      {hip: [26, 34], to: 88, hd: 62, foot: [1.5, 32], kb: 'y+', tf: [-3, 0.5], hand: [55, 31.5]},
+      {hip: [26, 34], to: 88, hd: 62, foot: [1.5, 38.5], kb: 'y+', tf: [-3, -0.5], hand: [55, 31.5]}]},
+    streamline: {props: [{t: 'water', y: 31}], f: [
+      {hip: [27, 35], to: 90, hd: 92, foot: [1.5, 35.5], kb: 'y+', tf: [-3, 0], hand: sh => [sh[0] + 15, sh[1] - 1.5]}]},
   };
   const api = {svg, ids: Object.keys(POSES)};
   if (typeof window !== 'undefined') window.TrainStrengthSVG = api;

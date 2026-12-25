@@ -587,3 +587,13 @@ button.pg-week{width:100%;text-align:left;background:none;padding:2px 0;cursor:p
 .sv .sv-plate{stroke-width:2.2}
 .sv .sv-db{fill:currentColor;stroke:none}
 .sv .sv-cable{stroke-width:1;opacity:.5;stroke-dasharray:2 2}
+.sv .sv-water{stroke-width:1.2;opacity:.45}
+.drill-list.warm .str-pic,.drill-sheet.warm .str-fig{color:var(--run)}
+.drill-list.swim .str-pic,.drill-sheet.swim .str-fig{color:var(--swim)}
+.drill-cue{font-size:17px;line-height:1.4;margin:0}
+.card.ready{background:color-mix(in srgb,var(--warn) 12%,transparent)}
+.ready-why{margin:6px 0 10px;padding-left:20px;display:flex;flex-direction:column;gap:4px;font-size:15px}
+.ready-btns{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.ready-btns .btn{width:auto}
+.tday-sleep .ready{margin-top:12px}
+.tday-sleep .card.ready{margin:12px 0 0;box-shadow:none}

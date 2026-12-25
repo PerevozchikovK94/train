@@ -623,6 +623,101 @@ function effective(wk, s) {
   return s;
 }
 
+/* ---------- readiness: soften or move a hard session (rules 58–66) ---------- */
+// A filter on the plan, never a planner (59). HRV only as a 7-night rolling ln(rMSSD) against the person's own corridor —
+// mean − 0.5 SD over the last 4 weeks, with 3+ valid nights in 7 (60); with Garmin, its own HRV status, a trend (64).
+// Sleep against the 4-week median (66), resting HR +5 (58), skin temperature from Oura (58). Composite scores are only shown (65).
+const RD_HARD = s => KINDS[s.kind].hard || s.kind === 'run_long';
+function readiness() {
+  const W = state.local.wellness, days = (W?.days || []).slice().sort((a, b) => a.date.localeCompare(b.date));
+  if (!days.length) return null;
+  const today = todayStr(), yday = ymd(addDays(parseYmd(today), -1)), garmin = W.source === 'garmin';
+  const hasNight = x => x && (x.sleepMin || x.hrv != null);
+  const night = days.find(x => x.date === today && hasNight(x)) || (garmin ? days.filter(x => x.date === yday && hasNight(x)).pop() : null);
+  if (!night) return null;
+  const prior = days.filter(x => x.date < night.date), reasons = [];
+  const mean = xs => xs.reduce((a, b) => a + b, 0) / xs.length;
+  if (garmin) {
+    if (/LOW|UNBALANCED|POOR/i.test(night.hrvStatus || '')) reasons.push({k: 'hrv', days: 1, text: L('Garmin: статус HRV ниже твоей нормы', 'Garmin: HRV status below your normal')});
+  } else {
+    const ln = days.filter(x => x.date <= night.date && x.hrv > 0).map(x => ({d: x.date, v: Math.log(x.hrv)}));
+    const from7 = ymd(addDays(parseYmd(night.date), -6)), last7 = ln.filter(x => x.d >= from7);
+    if (last7.length >= 3 && ln.length >= 14) {
+      const m = mean(ln.map(x => x.v)), sd = Math.max(0.05, Math.sqrt(mean(ln.map(x => (x.v - m) ** 2)))), lo = m - 0.5 * sd;
+      // the rolling mean of the 7 nights ending each day, for the last few days: how long it's been below the corridor
+      const roll = d => { const a = ymd(addDays(parseYmd(d), -6)), xs = ln.filter(x => x.d >= a && x.d <= d); return xs.length >= 3 ? mean(xs.map(x => x.v)) : null; };
+      let run = 0; for (let i = 0; i < 7; i++) { const r = roll(ymd(addDays(parseYmd(night.date), -i))); if (r != null && r < lo) run++; else break; }
+      if (run) reasons.push({k: 'hrv', days: run, text: run === 1 ? L('HRV за 7 ночей ниже твоего обычного коридора', 'Your 7-night HRV is below your usual range') : L(`HRV за 7 ночей ниже твоего коридора ${run} ${run < 5 ? 'дня' : 'дней'} подряд`, `Your 7-night HRV has been below your range for ${run} days`)});
+    }
+  }
+  const sl = prior.slice(-28).map(x => x.sleepMin).filter(v => v > 0).sort((a, b) => a - b);
+  if (night.sleepMin && sl.length >= 7) {
+    const med = sl[Math.floor(sl.length / 2)], gap = med - night.sleepMin;
+    if (gap >= 75 || night.sleepMin < 300) reasons.push({k: 'sleep', text: L(`Сон ${fDur(night.sleepMin)} — на ${fDur(Math.round(gap / 5) * 5)} меньше твоей обычной ночи`, `Slept ${fDur(night.sleepMin)} — ${fDur(Math.round(gap / 5) * 5)} less than your usual night`)});
+  }
+  const rh = prior.slice(-28).map(x => x.rhr).filter(v => v > 0);
+  if (night.rhr && rh.length >= 7 && night.rhr >= Math.round(mean(rh)) + 5) reasons.push({k: 'rhr', text: L(`Пульс покоя ${night.rhr} — на ${night.rhr - Math.round(mean(rh))} выше обычного`, `Resting HR ${night.rhr} — ${night.rhr - Math.round(mean(rh))} above usual`)});
+  if (night.tempDev != null && night.tempDev >= 0.5) reasons.push({k: 'temp', text: L(`Температура кожи +${String(Math.round(night.tempDev * 10) / 10).replace('.', ',')}° — так иногда начинается простуда`, `Skin temperature +${Math.round(night.tempDev * 10) / 10}° — sometimes the start of a cold`)});
+  return {night, reasons, low: reasons.length > 0, source: W.source || 'oura'};
+}
+// Today's hard session the readiness card speaks about, with the default action and one alternative (rule 43):
+// a short night alone → move it (66); HRV, resting HR or temperature → soften to Z1–Z2 (61, 58).
+function readyAdvice() {
+  const r = readiness(); if (!r?.low) return null;
+  const wk = ymd(mondayOf(new Date())), week = state.weeks[wk], ti = todayIdx(wk);
+  if (!week || state.local.readyKeep === todayStr()) return null;
+  const s = week.sessions.find(x => x.day === ti && x.status === 'planned' && !x.eased && RD_HARD(effective(wk, x)) && effective(wk, x).kind === x.kind);
+  if (!s) return {r, s: null};
+  const onlySleep = r.reasons.every(x => x.k === 'sleep'), ill = r.reasons.some(x => x.k === 'temp' || x.k === 'rhr');
+  return {r, s, wk, first: onlySleep ? 'move' : 'ease', ill, long3: r.reasons.some(x => x.k === 'hrv' && x.days >= 3)};
+}
+const EASE = {run_q: ['run_easy', 45], bike_q: ['bike_easy', 60]};
+function readyEase(id) {
+  const wk = ymd(mondayOf(new Date())), week = state.weeks[wk], s = week?.sessions.find(x => x.id === id); if (!s) return;
+  const before = snapshot(week), was = s.kind, old = s.min, e = EASE[s.kind];
+  if (e) { s.kind = e[0]; s.min = Math.min(old, e[1]); s.detail = ''; } else s.min = Math.max(30, Math.round(old * 0.67 / 5) * 5);
+  s.eased = {kind: was, min: old}; s.locked = true;
+  s.why = L('Восстановление ниже обычного — сегодня легче (правило 61)', 'Recovery below usual — easier today (rule 61)');
+  if (!e) s.detail = L('Ровно Z1–Z2, без ускорений и подъёмов «на пределе»', 'Steady Z1–Z2, no surges or hard climbs');
+  const line = e ? L(`${kName(was)} → ${kName(s.kind).toLowerCase()}, ${fDur(s.min)}`, `${kName(was)} → ${kName(s.kind).toLowerCase()}, ${fDur(s.min)}`) : L(`${kName(was)}: ${fDur(old)} → ${fDur(s.min)}, ровно в Z1–Z2`, `${kName(was)}: ${fDur(old)} → ${fDur(s.min)}, steady Z1–Z2`);
+  commit(wk, week, before, L('готовность: облегчить', 'readiness: ease'), [line]);
+  if (view.v === 'today') toast(line);
+}
+function readyMove(id) {
+  const wk = ymd(mondayOf(new Date())), week = state.weeks[wk], s = week?.sessions.find(x => x.id === id); if (!s) return;
+  const before = snapshot(week), D = DAYS(), from = s.day, others = week.sessions.filter(o => o !== s);
+  for (let d = from + 1; d <= 6; d++) {
+    if (conflict(s.kind, d, others)) continue;
+    const st = pickSlot(windows(wk, d, week), s.min, d - from === 1 ? 'am' : s.tod); // the day after a short night: the morning slot first (rule 42)
+    if (st == null) continue;
+    s.day = d; s.start = st; s.locked = true;
+    s.why = L(`Перенёс с ${D[from]}: восстановление было ниже обычного (правила 59, 66)`, `Moved from ${D[from]}: recovery was below usual (rules 59, 66)`);
+    place(wk, week);
+    const line = L(`${kName(s.kind)}: ${D[from]} → ${D[d]} ${hm(st)}`, `${kName(s.kind)}: ${D[from]} → ${D[d]} ${hm(st)}`);
+    commit(wk, week, before, L('готовность: перенести', 'readiness: move'), [line]);
+    if (view.v === 'today') toast(line);
+    return;
+  }
+  toast(L('До конца недели нет дня без тяжёлого рядом — лучше облегчить сегодня', 'No day left this week without a hard one next to it — easing today is better'));
+}
+function readyHTML(where) {
+  const a = readyAdvice(); if (!a) return '';
+  const {r, s} = a, why = `<ul class="ready-why">${r.reasons.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul>`;
+  if (!s) {
+    if (where !== 'today') return '';
+    const wk = ymd(mondayOf(new Date())), done = state.weeks[wk]?.sessions.find(x => x.day === todayIdx(wk) && x.eased);
+    return `<div class="ready">${why}<p class="hint">${done ? esc(L(`Сегодняшнюю уже облегчили: ${kName(done.kind).toLowerCase()}, ${fDur(done.min)}. Вернуть — «отмени» в строке команд.`, `Today’s session is already eased: ${kName(done.kind).toLowerCase()}, ${fDur(done.min)}. To undo, type «undo».`)) : L('Тяжёлой сегодня нет — день идёт как запланирован. Если самочувствие тоже так себе, лёгкое можно сократить.', 'Nothing hard today — the day stays as planned. If you feel off too, the easy one can be shorter.')}</p></div>`;
+  }
+  const ea = EASE[s.kind], easeL = ea ? L(`Облегчить: ${kName(ea[0]).toLowerCase()} ${fDur(Math.min(s.min, ea[1]))}`, `Ease: ${kName(ea[0]).toLowerCase()} ${fDur(Math.min(s.min, ea[1]))}`) : L(`Облегчить: ${fDur(Math.max(30, Math.round(s.min * 0.67 / 5) * 5))} ровно`, `Ease: ${fDur(Math.max(30, Math.round(s.min * 0.67 / 5) * 5))} steady`);
+  const btn = m => m === 'ease' ? `<button class="btn sm ${a.first === 'ease' ? 'primary' : 'quiet'}" data-a="ready-ease" data-id="${s.id}">${esc(easeL)}</button>` : `<button class="btn sm ${a.first === 'move' ? 'primary' : 'quiet'}" data-a="ready-move" data-id="${s.id}">${L('Перенести на другой день', 'Move to another day')}</button>`;
+  const note = a.ill ? L('Если ломит, есть температура или горло ниже шеи — сегодня без тренировки (правило 55).', 'Aches, a fever or symptoms below the neck — no training today (rule 55).')
+    : a.long3 ? L('Ниже коридора уже 3+ дня: если это не после тяжёлой недели, следующие дни тоже лучше держать лёгкими (правило 61).', 'Below your range for 3+ days: unless it follows a hard week, keep the next days easy too (rule 61).')
+    : L('По одной ночи план не меняют — смотрю на тренд. Самочувствие важнее цифр: если чувствуешь себя хорошо, оставь (правило 63).', 'One night doesn’t change the plan — this is the trend. How you feel beats the numbers: if you feel good, keep it (rule 63).');
+  return `<section class="card ready ready-${where}"><div class="card-head"><h3>${L('Восстановление ниже обычного', 'Recovery below usual')}</h3></div><p class="hint" style="margin:0">${esc(L(`Сегодня: ${kName(s.kind).toLowerCase()}, ${fDur(s.min)}`, `Today: ${kName(s.kind).toLowerCase()}, ${fDur(s.min)}`))}</p>${why}
+    <div class="ready-btns">${btn(a.first)}${btn(a.first === 'ease' ? 'move' : 'ease')}<button class="btn sm link" data-a="ready-keep">${L('Чувствую себя хорошо — оставить', 'I feel good — keep it')}</button></div>
+    <p class="hint">${esc(note)}</p></section>`;
+}
+
 /* ---------- Garmin: mark done, learn extras ---------- */
 function weekActs(wk) {
   const acts = state.local.acts?.list || [], a = wk, b = ymd(addDays(parseYmd(wk), 7));
@@ -1065,7 +1160,7 @@ async function loadWellness(force) {
   if (!cloud.user || !(cloud.me?.oura?.linked || cloud.me?.garmin?.linked)) return; // Oura first, else the Garmin watch
   const w = state.local.wellness;
   if (!force && w && Date.now() - w.at < 30 * 60e3) return;
-  const d = await fn('wellness', {from: ymd(addDays(new Date(), -13)), to: todayStr()});
+  const d = await fn('wellness', {from: ymd(addDays(new Date(), -27)), to: todayStr()}); // 4 weeks: the HRV corridor and sleep median (rules 60, 66)
   if (d.error && !d.days) return;
   state.local.wellness = {at: Date.now(), days: d.days || [], source: d.source || 'oura', enough: d.enough !== false, error: d.error || null};
   saveLocal(); render();
@@ -2460,6 +2555,30 @@ function strCommand(wk, week, d, from, to, text) {
   s.str = {...(s.str || {}), swap: {...(s.str?.swap || {}), [it.pattern]: to}}; persist();
   reply(text, [L(`Зал (${DAYS()[d]}): ${S.name(it.id, L)} → ${S.name(to, L)}`, `Gym (${DAYS()[d]}): ${S.name(it.id, L)} → ${S.name(to, L)}`)]);
 }
+// Drills for a run (hip and pelvis warm-up) or a swim (technique, three a session rotating by week; four after a 2+ week break).
+function drillsFor(s, set) {
+  const T = window.TrainDrills; if (!T) return null;
+  const g = gate(), [wk] = weekOfSession(s.id);
+  if (set === 'warm') return {set, ids: T.warm({pain: !!(g.known && g.max > 0)})};
+  const date = wk ? ymd(addDays(parseYmd(wk), s.day ?? 0)) : todayStr();
+  let last = null;
+  for (const a of state.local.acts?.list || []) if (a.sport === 'swim') { const d = a.start.slice(0, 10); if (d < date && (!last || d > last)) last = d; }
+  return {set, ids: T.swim({idx: Math.round(parseYmd(wk || todayStr()) / 6048e5), gap: last ? Math.round((parseYmd(date) - parseYmd(last)) / 864e5) : null})};
+}
+function drillListHTML(s, d) {
+  const T = window.TrainDrills, title = d.set === 'warm' ? L('Разминка перед бегом · бёдра и таз, ~8 мин', 'Warm-up before the run · hips and pelvis, ~8 min') : L('Техника', 'Drills');
+  return `<div class="section-title">${title}</div><div class="str-list drill-list ${d.set}">${d.ids.map(x => `<button class="str-row" data-a="drill" data-id="${esc(s.id)}" data-x="${x}"><span class="str-pic">${strPic(x, {frame: 1, size: 48})}</span><span class="t"><b>${esc(T.name(x, L))}</b><span class="num">${esc(L(T.EX[x].dose[0], T.EX[x].dose[1]))}</span></span><span class="nudge-go">›</span></button>`).join('')}</div>`;
+}
+function drillSheet(id, x) {
+  const [wk, , raw] = weekOfSession(id), T = window.TrainDrills, E = T?.EX[x]; if (!raw || !E) return;
+  const s = effective(wk, raw);
+  openSheet(`<div class="sheet-head"><button class="nav-btn" data-a="open" data-id="${esc(id)}">${icon('left')}${esc(kName(s.kind))}</button><button class="nav-btn" data-a="close-sheet">${L('Готово', 'Done')}</button></div><div class="sheet-scroll str-sheet drill-sheet ${E.set}">
+    <h2>${esc(T.name(x, L))}</h2><p class="num str-dose">${esc(L(E.dose[0], E.dose[1]))}</p>
+    <div class="str-fig">${strPic(x, {size: 220})}</div>
+    <div class="section-title">${L('Главное', 'The one thing')}</div><p class="drill-cue">${esc(L(E.cue[0], E.cue[1]))}</p>
+    <div class="section-title">${L('Зачем', 'What it’s for')}</div><p class="hint">${esc(L(E.why[0], E.why[1]))}</p>
+    ${E.set === 'warm' ? `<p class="hint" style="padding-top:10px">${L('Это обычная разминка, а не доказанная защита от травм: исследования по профилактике смешанные (уровень C). Боль в месте старой травмы — стоп, как и в беге.', 'This is a standard warm-up, not a proven injury shield: the prevention research is mixed (grade C). Pain at the old injury site means stop, same as in the run.')}</p>` : ''}</div>`);
+}
 function sessionGuide(s) {
   const ftp = effFtp(), thr = effThr(), ep = easyPace(), k = s.kind;
   const g = {goal: '', steps: [], targets: [], critical: []};
@@ -2475,7 +2594,7 @@ function sessionGuide(s) {
   if (k === 'run_easy' || k === 'run_long') {
     g.goal = k === 'run_long' ? L('Выносливость и привычка к времени на ногах', 'Endurance and time on feet') : L('Аэробная база без лишней усталости', 'Aerobic base without extra fatigue');
     g.steps = [[L('Разминка', 'Warm-up'), L('5 мин ходьба или очень лёгкий бег', '5 min walk or very easy jog')], [L('Основное', 'Main'), L(`${fDur(Math.max(15, s.min - 10))} ровно, в лёгкой зоне`, `${fDur(Math.max(15, s.min - 10))} steady, easy`)], [L('Заминка', 'Cool-down'), L('5 мин спокойно, лёгкая растяжка икр', '5 min easy, light calf stretch')]];
-    easyRun(); runCap();
+    easyRun(); runCap(); g.drills = drillsFor(s, 'warm');
     crit(22, 'B', 'Лёгкое — действительно лёгкое. Если больше 20–30% времени выше Z2 — бежишь слишком быстро.', 'Easy means easy. More than 20–30% of the time above Z2 means you’re going too fast.');
     if (k === 'run_long') crit(7, 'C', 'Не в один день с длинным велом; если подряд — бег лёгкий.', 'Not on the same day as a long ride; back to back, keep the run easy.');
   } else if (k === 'run_q') {
@@ -2488,7 +2607,7 @@ function sessionGuide(s) {
     crit(23, 'A/B', 'Полноценная VO2max-сессия — не меньше 15 мин работы в отрезках от 2 мин (5×3, 4×4).', 'A real VO2max session is at least 15 min of work in reps of 2 min or more (5×3, 4×4).');
     crit(39, 'C/B', 'Не в соседний день с другой тяжёлой; переносить только туда, где нет тяжёлого накануне и наутро.', 'Not next to another hard day; move it only where there’s nothing hard the day before or after.');
     crit(83, 'B', 'Не раньше чем через 24 ч после тяжёлого зала на ноги.', 'Not within 24 h of heavy leg work in the gym.');
-    runCap();
+    runCap(); g.drills = drillsFor(s, 'warm');
   } else if (k === 'bike_easy' || k === 'bike_long') {
     g.goal = k === 'bike_long' ? L('Выносливость и умение ехать долго', 'Endurance and riding long') : L('Лёгкий объём и восстановление', 'Easy volume and recovery');
     g.steps = [[L('Разминка', 'Warm-up'), L('10 мин легко, каденс 90+', '10 min easy, cadence 90+')], [L('Основное', 'Main'), hrText(s.detail) || L('Ровно в Z2, в подъёмы не «рвать»', 'Steady Z2, don’t surge on climbs')], [L('Заминка', 'Cool-down'), L('5–10 мин легко', '5–10 min easy')]];
@@ -2508,8 +2627,9 @@ function sessionGuide(s) {
     if (s.min > 75) crit(106, 'B/C', 'Дольше 75 мин — 30–60 г углеводов в час.', 'Over 75 min — 30–60 g carbs an hour.');
   } else if (k === 'swim') {
     g.goal = L('Техника и плавательная выносливость', 'Technique and swim endurance');
-    g.steps = [[L('Разминка', 'Warm-up'), L('200 м спокойно, разными стилями', '200 m easy, mixed strokes')], [L('Техника', 'Drills'), L('4–6×50 м упражнения: «догонялка», боком, кулаки', '4–6×50 m drills: catch-up, side kick, fists')], [L('Основное', 'Main'), hrText(s.detail) || L('6–8×100 м ровно, отдых 15–20 с', '6–8×100 m steady, 15–20 s rest')], [L('Заминка', 'Cool-down'), L('100–200 м легко', '100–200 m easy')]];
+    g.steps = [[L('Разминка', 'Warm-up'), L('200 м спокойно, разными стилями', '200 m easy, mixed strokes')], [L('Техника', 'Drills'), window.TrainDrills ? L('Упражнения ниже, каждое 2 × 50 м спокойно, отдых 20 с', 'The drills below, 2 × 50 m each, easy, 20 s rest') : L('4–6×50 м упражнения: «догонялка», боком, кулаки', '4–6×50 m drills: catch-up, side kick, fists')], [L('Основное', 'Main'), hrText(s.detail) || L('6–8×100 м ровно, отдых 15–20 с', '6–8×100 m steady, 15–20 s rest')], [L('Заминка', 'Cool-down'), L('100–200 м легко', '100–200 m easy')]];
     g.targets.push(L('RPE 4–6 на основной части; все отрезки одинаковые по времени', 'RPE 4–6 on the main set; even splits'));
+    g.drills = drillsFor(s, 'swim');
     crit(15, 'B/C', 'После паузы больше 2–3 недель — сначала техника; при плохой технике 4–8 занятий с тренером или видео дают больше, чем объём.', 'After a 2–3+ week break, technique first; with poor technique 4–8 coached or filmed sessions beat volume.');
     crit(88, 'C', 'Не после тяжёлой силовой на верх тела.', 'Not after heavy upper-body strength work.');
   } else if (k === 'gym') {
@@ -2557,6 +2677,7 @@ function guideHTML(s) {
   const noZones = !effFtp() && !effThr() && (KINDS[s.kind].sport === 'run' || KINDS[s.kind].sport === 'bike');
   return `<div class="guide"><p class="guide-goal">${esc(g.goal)}</p>${g.block ? `<p class="hint" style="margin:-4px 0 8px">${esc(g.block)}</p>` : ''}
     <div class="section-title">${L('Как делать', 'How to do it')}</div><div class="guide-steps">${g.steps.map(([a, b]) => `<div><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('')}</div>
+    ${g.drills ? drillListHTML(s, g.drills) : ''}
     ${g.str ? strListHTML(s, g.str) + `<div class="guide-steps">${g.after.map(([a, b]) => `<div><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('')}</div>` : ''}
     ${g.targets.length ? `<div class="section-title">${L('Твои цифры', 'Your numbers')}</div><ul class="plan-why">${g.targets.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
     ${noZones ? `<p class="hint" style="padding-top:6px"><button class="btn link" style="min-height:0;padding:0;display:inline;width:auto" data-a="zones-open">${L('Укажи FTP и пороговый темп', 'Add your FTP and threshold pace')}</button> ${L('— и здесь будут ватты и темп по зонам.', '— and this shows watts and pace by zone.')}</p>` : ''}
@@ -2655,6 +2776,20 @@ function weekReview(wk) {
   const doneS = effs.filter(s => s.status === 'done'), rated = doneS.filter(s => s.rpe);
   return {wk, partial, t, rated: rated.length, doneN: doneS.length, load: rated.reduce((t2, s) => t2 + sLoad(s), 0), missed, keyMissed: missed.filter(isKey), longest, painMax, painDays: pain.length, target, next, ratio, hard, review: state.proposals[ymd(addDays(parseYmd(wk), 7))]?.review || ''};
 }
+// What moved during the week: each session against the week as first built (the oldest snapshot in the log) — the day,
+// a lighter version, or out of the week. Garmin's "done on another day" counts as a move too.
+function weekMoves(wk) {
+  const week = state.weeks[wk], log = week?.log || [];
+  if (!log.length) return [];
+  const D = DAYS(), first = new Map(JSON.parse(log[log.length - 1].snap).sessions.map(x => [x.id, x])), out = [];
+  for (const s of week.sessions) {
+    const p = first.get(s.id); if (!p || p.day == null) continue;
+    if (s.status === 'dropped' && p.status !== 'dropped') out.push(L(`${kName(p.kind)} (${D[p.day]}) — убрал из недели`, `${kName(p.kind)} (${D[p.day]}) — off the week`));
+    else if (s.eased) out.push(L(`${kName(s.eased.kind)} (${D[s.day]}) — легче по восстановлению: ${kName(s.kind).toLowerCase()}, ${fDur(s.min)}`, `${kName(s.eased.kind)} (${D[s.day]}) — eased for recovery: ${kName(s.kind).toLowerCase()}, ${fDur(s.min)}`));
+    else if (s.day != null && s.day !== p.day) out.push(L(`${kName(s.kind)}: ${D[p.day]} → ${D[s.day]}`, `${kName(s.kind)}: ${D[p.day]} → ${D[s.day]}`));
+  }
+  return out;
+}
 function reviewVerdict(r) {
   const n = `${r.t.done} ${L('из', 'of')} ${r.t.planned}`;
   if (r.ratio == null) return r.t.doneMin ? L(`Плана на эту неделю не было; по Garmin — ${fH(r.t.doneMin / 60)}.`, `No plan this week; Garmin shows ${fH(r.t.doneMin / 60)}.`) : L('Плана и тренировок на этой неделе не было.', 'No plan and no sessions this week.');
@@ -2674,7 +2809,7 @@ function reviewNext(r) {
 function reviewSheet(wk) {
   const r = weekReview(wk), t = r.t, D = DAYS();
   const sports = Object.entries(t.bySport).filter(([sp]) => SPORTS[sp]).sort((a, b) => b[1] - a[1]);
-  const next = reviewNext(r);
+  const next = reviewNext(r), moves = weekMoves(wk);
   openSheet(`<div class="sheet-head"><span class="wiz-title">${r.partial ? L('Неделя пока', 'The week so far') : L('Итоги недели', 'Week review')}</span><button class="nav-btn strong" data-a="close-sheet">${L('Готово', 'Done')}</button></div><div class="sheet-scroll wiz">
     <p class="hint num">${esc(weekTitle(wk))}${r.target ? ' · ' + esc(L(PHASE[r.target.phase][0], PHASE[r.target.phase][1])) + ' · ' + L(`неделя ${r.target.week} из ${r.target.of}`, `week ${r.target.week} of ${r.target.of}`) : ''}</p>
     <h2 class="wiz-h">${esc(reviewVerdict(r))}</h2>
@@ -2686,6 +2821,7 @@ function reviewSheet(wk) {
       ${r.longest ? `<li>${L(`Самая длинная — ${esc(r.longest.name || SPORTS[r.longest.sport]?.[0] || '')}, ${fDur(r.longest.min)}${r.longest.km ? `, ${String(r.longest.km).replace('.', ',')} км` : ''}`, `Longest — ${esc(r.longest.name || SPORTS[r.longest.sport]?.[1] || '')}, ${fDur(r.longest.min)}${r.longest.km ? `, ${r.longest.km} km` : ''}`)}</li>` : ''}
       ${r.rated ? `<li>${L(`Нагрузка по ощущениям: ${r.load} (RPE × мин, оценено ${r.rated} из ${r.doneN})`, `Load by feel: ${r.load} (RPE × min, ${r.rated} of ${r.doneN} rated)`)}</li>` : ''}
       ${t.doneMin && !r.partial ? `<li>${L(`Тяжёлого — ${r.hard}% времени (ориентир 15–20%)`, `Hard work — ${r.hard}% of the time (guide 15–20%)`)}</li>` : ''}
+      ${moves.length ? `<li>${L('Сдвинулось: ', 'Moved: ')}${esc(moves.join('; '))}</li>` : ''}
       ${r.missed.length ? `<li>${L('Не случилось: ', 'Didn’t happen: ')}${esc(r.missed.map(s => `${kName(s.kind).toLowerCase()} (${D[s.day]})`).join(', '))}</li>` : ''}
       ${state.health?.track ? `<li>${r.painDays ? L(`Боль: отметок ${r.painDays}, максимум ${r.painMax}/10`, `Pain: ${r.painDays} check-ins, max ${r.painMax}/10`) : L('Боль не отмечалась', 'No pain check-ins')}</li>` : ''}
     </ul>
@@ -2933,6 +3069,7 @@ function alertsHTML(wk) {
   else if (cloud.user && cloud.cals && !cloud.cals.length && !state.prefs.hide?.cal && !(state.local.busy[wk]?.events || []).some(e => e.cal === 'file')) h += `<button class="nudge swipe" data-a="settings" data-hide="cal"><span>${L('Подключи календарь — план встанет в свободные окна', 'Connect your calendar so the plan fits your free time')}</span><span class="nudge-go">${L('Подключить', 'Connect')} ›</span></button>`;
   const ti = todayIdx(wk);
   if (state.health?.track && ti >= 0 && ti <= 6 && !state.checks[todayStr()]) h += `<button class="nudge" data-a="pain-open"><span>${L('Как сегодня? Боль не отмечена', 'How is it today? Pain not logged')}</span><span class="nudge-go">${L('Отметить', 'Log')} ›</span></button>`;
+  if (ti >= 0 && ti <= 6) h += readyHTML('week');
   const g = gate();
   if (g.known && (g.doctor || g.stop)) h += `<section class="card alert"><div class="card-head"><h3>${g.doctor ? L('Напиши врачу', 'Message your doctor') : L('Стоп — напиши физио', 'Stop — message your physio')}</h3><button class="nav-btn link" data-a="pain-redo">${L('Изменить', 'Edit')}</button></div><p>${esc(g.doctor ? L(`Сидя ${g.c.sit}/10, ходьба ${g.c.walk}/10${g.c.rest ? ', в покое' : ''}: по твоим правилам это повод сразу написать. Бег, вел и стена на паузе.`, `Sitting ${g.c.sit}/10, walking ${g.c.walk}/10${g.c.rest ? ', at rest' : ''}: by your rules, message them now. Running, riding and climbing paused.`) : L(`${g.max}/10 — бег, вел и стена на паузе.`, `${g.max}/10 — running, riding and climbing paused.`))}</p></section>`;
   return h;
@@ -3747,8 +3884,12 @@ document.addEventListener('click', ev => {
   if (a === 'program') { view.v = 'program'; render(); scrollTo(0, 0); if (cloud.user && state.local.acts?.linked) ensureHist12().then(() => { if (view.v === 'program') render(); }); return; }
   if (a === 'undo') return undo(wk);
   if (a === 'dismiss') { lastChange = null; render(); return; }
+  if (a === 'ready-ease') return readyEase(el.dataset.id);
+  if (a === 'ready-move') return readyMove(el.dataset.id);
+  if (a === 'ready-keep') { state.local.readyKeep = todayStr(); saveLocal(); render(); return; }
   if (a === 'open') return sessionSheet(el.dataset.id);
   if (a === 'str-ex') return strSheet(el.dataset.id, el.dataset.x);
+  if (a === 'drill') return drillSheet(el.dataset.id, el.dataset.x);
   if (a === 'str-swap') return strSwap(el.dataset.id, el.dataset.x);
   if (a === 'act') return openActivity(el.dataset.id);
   if (a === 'act-refresh') return refreshActivity();
@@ -3958,8 +4099,8 @@ document.addEventListener('pointerdown', ev => { if (ev.target.closest('.chip'))
 
 // Debug hook for local testing (busy/acts injection); harmless in production.
 // What add-ons (food.js) may use; nothing else in the app depends on them.
-window.TrainApp = {hrText, loadWellness, get wellness() { return state.local.wellness; }, L, esc, kName, KINDS, fDur, fHours, effective, todayStr, DAYS, render, $, cloud, toast, icon, view, ymd, parseYmd, mondayOf, addDays, SPORTS, trainingSport, actSport, lang: () => lang, get state() { return state; }};
-window.trainDebug = {get state() { return state; }, strengthPlan, strengthCtx, strSheet, strSwap, applyProposal, setsHTML, chatRender, acceptPlan, pausePlan, resumePlan, tlSave, tlClamp, adoptLang, get lang() { return lang; }, varySessions, ensureWeek, place, guard, balanceLines, tripKind, run, get cloud() { return cloud; }, push, briefs, contribution, hrAuto, thrAuto, ftpAuto, effThr, effFtp, hrWords, trainStatus, breakOf, synced, openChat, chatContext, chatState: chat, fileChat, chatSheetHTML, openWizard, openOnboarding, onb, onbGo, hrTargets, hrText, wiz, rulesPlan, projectOutlook, outlookWeek, buildPlan, applyWeekPlan, makeWeekly, maybeWeekly, weeklyDue, planContext, proposalSheet, view, run, parse, onBusy, matchActs, render, persist, place, setBusy(wk, events) { state.local.busy[wk] = {at: Date.now(), events}; saveLocal(); onBusy(wk); }, setActs(list) { state.local.acts = {at: Date.now(), list, linked: true}; saveLocal(); for (const wk of Object.keys(state.weeks)) { const week = state.weeks[wk], before = snapshot(week), lines = matchActs(wk, week); if (lines.length) commit(wk, week, before, 'Garmin', lines); } render(); }};
+window.TrainApp = {hrText, loadWellness, readyHTML, get wellness() { return state.local.wellness; }, L, esc, kName, KINDS, fDur, fHours, effective, todayStr, DAYS, render, $, cloud, toast, icon, view, ymd, parseYmd, mondayOf, addDays, SPORTS, trainingSport, actSport, lang: () => lang, get state() { return state; }};
+window.trainDebug = {readiness, readyAdvice, readyEase, readyMove, weekMoves, drillsFor, drillSheet, get state() { return state; }, strengthPlan, strengthCtx, strSheet, strSwap, applyProposal, setsHTML, chatRender, acceptPlan, pausePlan, resumePlan, tlSave, tlClamp, adoptLang, get lang() { return lang; }, varySessions, ensureWeek, place, guard, balanceLines, tripKind, run, get cloud() { return cloud; }, push, briefs, contribution, hrAuto, thrAuto, ftpAuto, effThr, effFtp, hrWords, trainStatus, breakOf, synced, openChat, chatContext, chatState: chat, fileChat, chatSheetHTML, openWizard, openOnboarding, onb, onbGo, hrTargets, hrText, wiz, rulesPlan, projectOutlook, outlookWeek, buildPlan, applyWeekPlan, makeWeekly, maybeWeekly, weeklyDue, planContext, proposalSheet, view, run, parse, onBusy, matchActs, render, persist, place, setBusy(wk, events) { state.local.busy[wk] = {at: Date.now(), events}; saveLocal(); onBusy(wk); }, setActs(list) { state.local.acts = {at: Date.now(), list, linked: true}; saveLocal(); for (const wk of Object.keys(state.weeks)) { const week = state.weeks[wk], before = snapshot(week), lines = matchActs(wk, week); if (lines.length) commit(wk, week, before, 'Garmin', lines); } render(); }};
 
 // Back from Oura's consent screen: #oura=ok or #oura=<reason>.
 const ouraBack = (location.hash.match(/oura=([\w-]+)/) || [])[1];

@@ -317,7 +317,7 @@
     const date = todayStr(), now = new Date(), evening = now.getHours() >= 21;
     const ss = sessionsOn(date), T = targets(ss), d = F.log[date] || {s: {}, p: [], m: []}, E = eaten(d);
     const supps = suppsFor((now.getDay() + 6) % 7), suppDone = supps.filter(x => d.s?.[x.id]).length;
-    const W = TrainApp.wellness, days = W?.days || [], w = days.find(x => x.date === date), past = days.filter(x => x.date < date);
+    const W = TrainApp.wellness, days = W?.days || [], w = days.find(x => x.date === date), past = days.filter(x => x.date < date && x.date >= ymd(addDays(parseYmd(date), -14)));
     const avg = k => { const xs = past.map(x => x[k]).filter(v => v != null); return xs.length >= 3 ? xs.reduce((a, b) => a + b, 0) / xs.length : null; };
     const when = now.toLocaleDateString(L('ru-RU', 'en-GB'), {weekday: 'long', day: 'numeric', month: 'long'});
     let h = `<main class="screen today-screen">${head('today', L('Сегодня', 'Today'), when)}`;
@@ -369,7 +369,7 @@
           ${n.stressMin != null ? `<div><span class="muted">${L('Стресс днём', 'Daytime stress')}</span><b class="num">${fDur(n.stressMin)}</b>${n.recoveryMin != null ? `<span class="muted">${L('восст.', 'recovery')} ${fDur(n.recoveryMin)}</span>` : ''}</div>` : ''}
           ${n.bodyBattery != null ? `<div><span class="muted">Body Battery</span><b class="num">${n.bodyBattery}</b><span class="muted">${L('утром', 'at wake')}</span></div>` : ''}
         </div>
-        ${low ? `<p class="tday-warn">${L('Восстановление ниже обычного. Если сегодня тяжёлая — можно облегчить: держи пульс в «Лёгком» или сократи на треть.', 'Recovery is below usual. If today is a hard one, ease it: keep HR in Easy or cut it by a third.')}</p>` : ''}</section>`;
+        ${TrainApp.readyHTML ? TrainApp.readyHTML('today') : low ? `<p class="tday-warn">${L('Восстановление ниже обычного. Если сегодня тяжёлая — можно облегчить: держи пульс в «Лёгком» или сократи на треть.', 'Recovery is below usual. If today is a hard one, ease it: keep HR in Easy or cut it by a third.')}</p>` : ''}</section>`;
     } else if (garmin) {
       h += `<section class="card tday-sleep"><div class="tday-eyebrow">${L('Сон · Garmin', 'Sleep · Garmin')}</div><p class="hint">${!W ? L('Загружаю данные часов…', 'Loading your watch data…') : W.error ? L('Garmin не ответил — попробую позже.', 'Garmin didn’t answer — will retry.') : L('Данных за эту ночь ещё нет — синхронизируй часы в Garmin Connect.', 'No data for last night yet — sync the watch in Garmin Connect.')}</p></section>`;
     } else if (TrainApp.cloud.me?.oura?.linked) {
