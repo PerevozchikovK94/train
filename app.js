@@ -775,6 +775,8 @@ const unplacedAll = week => week.sessions.filter(s => s.status === 'planned' && 
 function run(text) {
   const wk = view.wk, week = ensureWeek(wk);
   if (!week) { toast(L('Эта неделя уже прошла', 'This week is over')); return; }
+  const sw = String(text).match(/^зал\s+(пн|вт|ср|чт|пт|сб|вс)\s*:?\s*замени\s+([a-z_]+)\s+на\s+([a-z_]+)/i);
+  if (sw) return strCommand(wk, week, DAYS_RU.indexOf(sw[1].toLowerCase()), sw[2], sw[3], text);
   const q = parse(text, wk), ti = todayIdx(wk), D = DAYS();
   const before = snapshot(week), lines = [];
   const dayName = i => i >= 0 && i <= 6 ? D[i] : null;
@@ -1188,6 +1190,7 @@ function sessCtx(s, wk) {
   if (e.day != null && e.start != null && e.status === 'planned') o.start = hm(e.start);
   if (e.was) o.planned_as = KINDS[e.was].ru;
   else if (s.detail) o.detail = s.detail;
+  if (e.kind === 'gym' && e.status === 'planned' && !e.was) { const sp = strengthPlan(e); if (sp?.items.length) { o.detail = sp.summary; o.strength = strCtx(e, sp); } }
   if (s.key) o.key = true;
   if (e.why && whyLoud(e.why)) o.why = whyText(e.why);
   if (e.caution) o.caution = e.caution;
@@ -2442,6 +2445,20 @@ function strSwap(id, x) {
   if (nx === x) return;
   raw.str = {...(raw.str || {}), swap: {...(raw.str?.swap || {}), [pat]: nx}}; persist();
   strSheet(id, nx);
+}
+// For the assistant: the session's exercises with ids it can swap to (same movement, the equipment allows).
+function strCtx(s, sp) {
+  const c = strengthCtx(s), S = window.TrainStrength;
+  return {day_type: sp.letter, equipment: c.equip, rules: sp.rules, exercises: sp.items.map(i => ({id: i.id, name: S.name(i.id, L), movement: i.pattern, sets: i.sets, reps: String(i.reps), ...(i.rir ? {rir: i.rir} : {}), rest_s: i.rest, rule: i.rule, can_swap_to: S.options(i.pattern, c).filter(x => x !== i.id && !sp.items.some(y => y.id === x))}))};
+}
+// «зал вт: замени rdl на sl_rdl» — from a chat proposal; the swap is kept on the session like the button in the sheet.
+function strCommand(wk, week, d, from, to, text) {
+  const S = window.TrainStrength, s = week.sessions.find(x => x.kind === 'gym' && x.day === d && x.status === 'planned');
+  if (!S || !s) return reply(text, [L('В этот день нет силовой', 'No strength session that day')]);
+  const e = effective(wk, s), sp = strengthPlan(e), it = sp?.items.find(i => i.id === from) || sp?.items.find(i => S.EX[to] && i.pattern === S.EX[to].pattern);
+  if (!it || !S.EX[to] || S.EX[to].pattern !== it.pattern || !S.options(it.pattern, strengthCtx(e)).includes(to)) return reply(text, [L('Эту замену не получится сделать с твоим инвентарём', 'That swap doesn’t work with your equipment')]);
+  s.str = {...(s.str || {}), swap: {...(s.str?.swap || {}), [it.pattern]: to}}; persist();
+  reply(text, [L(`Зал (${DAYS()[d]}): ${S.name(it.id, L)} → ${S.name(to, L)}`, `Gym (${DAYS()[d]}): ${S.name(it.id, L)} → ${S.name(to, L)}`)]);
 }
 function sessionGuide(s) {
   const ftp = effFtp(), thr = effThr(), ep = easyPace(), k = s.kind;
