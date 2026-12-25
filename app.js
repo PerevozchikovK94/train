@@ -36,7 +36,7 @@ const KINDS = {
 const kName = k => L(KINDS[k].ru, KINDS[k].en);
 const kDetail = k => L(KINDS[k].dRu, KINDS[k].dEn);
 // What to do in a session: the plan's own words when it has them, unless the gate swapped the session for another.
-const sDetail = s => typeof hrText === 'function' ? hrText((!s.was && s.detail) || kDetail(s.kind)) : (!s.was && s.detail) || kDetail(s.kind);
+const sDetail = s => s.kind === 'gym' && !s.was && typeof strengthPlan === 'function' && window.TrainStrength && strengthPlan(s)?.items.length ? strengthPlan(s).summary : typeof hrText === 'function' ? hrText((!s.was && s.detail) || kDetail(s.kind)) : (!s.was && s.detail) || kDetail(s.kind);
 // A why that only says "it's where you wanted it" is kept for the sheet, not shown in the list.
 const QUIET = '\u2063';
 const whyText = w => String(w || '').replace(QUIET, '');
@@ -54,7 +54,7 @@ const DEFAULT_TEMPLATE = [
   {id: 't-long', kind: 'bike_long', day: 5, tod: 'am', anchor: true},
   {id: 't-run2', kind: 'run_long', day: 6, tod: 'am'},
 ].map(x => ({min: KINDS[x.kind].min, anchor: false, note: '', ...x}));
-const DEFAULT_PREFS = {wdStart: '07:00', wdEnd: '22:00', weStart: '08:00', weEnd: '20:00', evening: '18:00', buffer: 20, work: true, workStart: '09:00', workEnd: '18:00'};
+const DEFAULT_PREFS = {wdStart: '07:00', wdEnd: '22:00', weStart: '08:00', weEnd: '20:00', evening: '18:00', buffer: 20, work: true, workStart: '09:00', workEnd: '18:00', equip: 'gym'};
 
 /* ---------- dates ---------- */
 const pad = n => String(n).padStart(2, '0');
@@ -2397,6 +2397,52 @@ function easyPace() {
 const longestRun30 = () => Math.max(0, ...runsSince(30).map(a => a.min));
 const W = (f, a, b) => `${Math.round(f * a / 5) * 5}–${Math.round(f * b / 5) * 5} Вт`.replace(' Вт', L(' Вт', ' W'));
 const isKey = s => s.key || KINDS[s.kind].hard || s.kind.endsWith('_long');
+/* ---------- strength: the session's exercises (strength.js, pictures in strength-svg.js) ---------- */
+function weekOfSession(id) { for (const [wk, w] of Object.entries(state.weeks)) { const x = (w.sessions || []).find(y => y.id === id); if (x) return [wk, w, x]; } return [null, null, null]; }
+// What the builder needs: the plan's goal and sports, the block phase and step, the time, the equipment (always none on
+// a trip day), A or B (alternates through the week and across weeks), a hard or long session the next day, the days
+// since the last strength session (done here or from Garmin) and the injury flags.
+function strengthCtx(s) {
+  const [wk, week, raw] = weekOfSession(s.id); if (!wk) return null;
+  const p = state.plan || {}, ow = outlookWeek(wk), day = s.day ?? raw.day ?? 0, date = ymd(addDays(parseYmd(wk), day));
+  const gyms = week.sessions.filter(x => x.kind === 'gym' && x.status !== 'dropped').sort((a, b) => (a.day ?? 9) - (b.day ?? 9));
+  const idx = (Math.round(parseYmd(wk) / 6048e5) + Math.max(0, gyms.findIndex(x => x.id === s.id))) % 2;
+  const nextWeek = day >= 6 ? state.weeks[ymd(addDays(parseYmd(wk), 7))] : week;
+  const nextHard = !!(nextWeek?.sessions || []).some(x => x.status === 'planned' && x.day === (day + 1) % 7 && (KINDS[x.kind]?.hard || /long/.test(x.kind) || x.kind === 'hike'));
+  let last = null;
+  for (const [w2, wo] of Object.entries(state.weeks)) for (const x of wo.sessions || []) if (x.kind === 'gym' && x.status === 'done' && x.day != null) { const d = ymd(addDays(parseYmd(w2), x.day)); if (d < date && (!last || d > last)) last = d; }
+  for (const a of state.local.acts?.list || []) if (a.sport === 'gym') { const d = a.start.slice(0, 10); if (d < date && (!last || d > last)) last = d; }
+  const g = gate(), trip = (week.away || []).includes(day) || !!raw.travel;
+  return {goal: p.goal, sports: p.sports || [], phase: ow?.phase || 'base', block: s.block ?? raw.block, min: s.short || s.min, equip: trip ? 'none' : state.prefs.equip || 'gym',
+    idx, nextHard, gap: last ? Math.round((parseYmd(date) - parseYmd(last)) / 864e5) : null, health: !!state.health?.track, pain: !!(g.known && g.max > 0), swap: raw.str?.swap || {}};
+}
+function strengthPlan(s) { if (!window.TrainStrength || s.kind !== 'gym') return null; const c = strengthCtx(s); return c ? window.TrainStrength.build(c, L) : null; }
+const restFmt = sec => sec >= 60 ? L(`${sec / 60} мин`, `${sec / 60} min`) : L(`${sec} с`, `${sec} s`);
+const strDose = it => `${it.sets} × ${it.reps}${it.rir ? ' · RIR ' + it.rir : ''} · ${L('отдых', 'rest')} ${restFmt(it.rest)}`;
+const strPic = (id, o) => window.TrainStrengthSVG ? window.TrainStrengthSVG.svg(id, o) : '';
+function strListHTML(s, sp) {
+  return `<div class="section-title">${L('Упражнения', 'Exercises')} · ${sp.letter}</div><div class="str-list">${sp.items.map(it => `<button class="str-row" data-a="str-ex" data-id="${esc(s.id)}" data-x="${it.id}"><span class="str-pic">${strPic(it.id, {frame: 1, size: 48})}</span><span class="t"><b>${esc(window.TrainStrength.name(it.id, L))}</b><span class="num">${esc(strDose(it))}</span></span><span class="nudge-go">›</span></button>`).join('')}</div>`;
+}
+function strSheet(id, x) {
+  const [wk, , raw] = weekOfSession(id), S = window.TrainStrength, E = S?.EX[x]; if (!raw || !E) return;
+  const s = effective(wk, raw), sp = strengthPlan(s), it = sp?.items.find(i => i.id === x), r = it && S.rule(it.rule, L);
+  openSheet(`<div class="sheet-head"><button class="nav-btn" data-a="open" data-id="${esc(id)}">${icon('left')}${esc(kName(s.kind))}</button><button class="nav-btn" data-a="close-sheet">${L('Готово', 'Done')}</button></div><div class="sheet-scroll str-sheet">
+    <h2>${esc(S.name(x, L))}</h2>${it ? `<p class="num str-dose">${esc(strDose(it))}</p>` : ''}
+    <div class="str-fig">${strPic(x, {size: 220})}</div>
+    <div class="section-title">${L('Как делать', 'How to do it')}</div><ol class="str-cues">${E.cues.map(c => `<li>${esc(L(c[0], c[1]))}</li>`).join('')}</ol>
+    <p class="hint str-fault"><b>${L('Частая ошибка', 'Common mistake')}:</b> ${esc(L(E.fault[0], E.fault[1]))}</p>
+    ${r ? `<div class="section-title">${L('Почему так', 'Why this way')}</div><ul class="guide-crit"><li><span class="grade g${gradeKey(r.grade)}">${esc(gradeShort(r.grade))}</span><span>${esc(r.text)} <em class="muted">${L('правило', 'rule')} ${r.no}</em></span></li></ul>` : ''}
+    ${it && it.alts > 1 ? `<div class="stack" style="padding-top:14px"><button class="btn quiet" data-a="str-swap" data-id="${esc(id)}" data-x="${x}">${L('Заменить упражнение', 'Swap exercise')}</button></div>` : ''}</div>`);
+}
+// Swap: the next option of the same movement the equipment allows, not one already in the session; kept on the session.
+function strSwap(id, x) {
+  const [wk, , raw] = weekOfSession(id), S = window.TrainStrength; if (!raw || !S?.EX[x]) return;
+  const s = effective(wk, raw), c = strengthCtx(s), pat = S.EX[x].pattern, opts = S.options(pat, c), used = new Set((strengthPlan(s)?.items || []).map(i => i.id));
+  let nx = x; for (let i = 1; i <= opts.length; i++) { const o = opts[(Math.max(0, opts.indexOf(x)) + i) % opts.length]; if (!used.has(o)) { nx = o; break; } }
+  if (nx === x) return;
+  raw.str = {...(raw.str || {}), swap: {...(raw.str?.swap || {}), [pat]: nx}}; persist();
+  strSheet(id, nx);
+}
 function sessionGuide(s) {
   const ftp = effFtp(), thr = effThr(), ep = easyPace(), k = s.kind;
   const g = {goal: '', steps: [], targets: [], critical: []};
@@ -2451,12 +2497,23 @@ function sessionGuide(s) {
     crit(88, 'C', 'Не после тяжёлой силовой на верх тела.', 'Not after heavy upper-body strength work.');
   } else if (k === 'gym') {
     g.goal = L('Сила и экономичность, меньше травм', 'Strength and economy, fewer injuries');
-    g.steps = [[L('Разминка', 'Warm-up'), L('8–10 мин: мобильность бедра и голеностопа, лёгкие подходы', '8–10 min: hip and ankle mobility, light sets')], [L('Основное', 'Main'), hrText(s.detail) || L('2–4 упражнения × 2–3 подхода × 4–8 повторов: присед или выпады, тяга, подъём на носки, кор', '2–4 exercises × 2–3 sets × 4–8 reps: squat or lunges, hinge, calf raise, core')], [L('Заминка', 'Cool-down'), L('5 мин спокойно', '5 min easy')]];
-    g.targets.push(L('Вес на 4–10 повторений, останавливаться за 1–3 повтора до отказа (RIR 1–3); вверх — взрывно', 'Load for 4–10 reps, stop 1–3 reps short of failure (RIR 1–3); lift explosively'));
-    crit(79, 'A', 'Тяжело и мало: 2–4 упражнения × 2–3 подхода × 4–8 повторов, без отказа.', 'Heavy and short: 2–4 exercises × 2–3 sets × 4–8 reps, no failure.');
-    crit(81, 'A/B', 'С выносливостью — в разные дни; в один день — с разносом от 6 ч.', 'Keep it apart from endurance work: different days, or 6 h apart.');
-    crit(84, 'C', 'Не накануне длинной или старта.', 'Not the day before a long session or a race.');
-    crit(85, 'A', 'Новый блок или пауза 2–3 недели — начать с 1–2 подходов.', 'New block or a 2–3 week break — start with 1–2 sets.');
+    const sp = strengthPlan(s);
+    if (sp?.items.length) {
+      g.str = sp;
+      g.steps = [[L('Разминка', 'Warm-up'), L('8–10 мин: 5 мин лёгкого кардио, мобильность бедра и голеностопа, 1–2 лёгких подхода первого упражнения', '8–10 min: 5 min easy cardio, hip and ankle mobility, 1–2 light sets of the first exercise')]];
+      g.after = [[L('Заминка', 'Cool-down'), L('5 мин спокойно', '5 min easy')]];
+      const d = sp.dose;
+      g.targets.push(L(`Вес — такой, чтобы сделать ${d.reps} и оставить ${d.rir} в запасе (RIR). Запас на последнем подходе больше 3 — в следующий раз тяжелее; запаса нет — легче.`, `Pick a load for ${d.reps} reps with ${d.rir} left in reserve (RIR). More than 3 left on the last set: go heavier next time; none left: go lighter.`));
+      g.targets.push(L('Вверх — быстро, вниз — под контролем 2–3 с. До отказа не нужно.', 'Up fast, down under control for 2–3 s. No need to go to failure.'));
+      for (const no of sp.rules) { const r = window.TrainStrength.rule(no, L); if (r) g.critical.push(r); }
+    } else {
+      g.steps = [[L('Разминка', 'Warm-up'), L('8–10 мин: мобильность бедра и голеностопа, лёгкие подходы', '8–10 min: hip and ankle mobility, light sets')], [L('Основное', 'Main'), hrText(s.detail) || L('2–4 упражнения × 2–3 подхода × 4–8 повторов: присед или выпады, тяга, подъём на носки, кор', '2–4 exercises × 2–3 sets × 4–8 reps: squat or lunges, hinge, calf raise, core')], [L('Заминка', 'Cool-down'), L('5 мин спокойно', '5 min easy')]];
+      g.targets.push(L('Вес на 4–10 повторений, останавливаться за 1–3 повтора до отказа (RIR 1–3); вверх — взрывно', 'Load for 4–10 reps, stop 1–3 reps short of failure (RIR 1–3); lift explosively'));
+      crit(79, 'A', 'Тяжело и мало: 2–4 упражнения × 2–3 подхода × 4–8 повторов, без отказа.', 'Heavy and short: 2–4 exercises × 2–3 sets × 4–8 reps, no failure.');
+      crit(81, 'A/B', 'С выносливостью — в разные дни; в один день — с разносом от 6 ч.', 'Keep it apart from endurance work: different days, or 6 h apart.');
+      crit(84, 'C', 'Не накануне длинной или старта.', 'Not the day before a long session or a race.');
+      crit(85, 'A', 'Новый блок или пауза 2–3 недели — начать с 1–2 подходов.', 'New block or a 2–3 week break — start with 1–2 sets.');
+    }
   } else if (k === 'climb') {
     g.goal = L('Сила хвата и верха, лёгкий день для ног', 'Grip and upper strength, an easy day for the legs');
     g.steps = [[L('Разминка', 'Warm-up'), L('10–15 мин: плечи, пальцы, лёгкие трассы', '10–15 min: shoulders, fingers, easy routes')], [L('Основное', 'Main'), hrText(s.detail) || L('Трассы по самочувствию, отдых между попытками 3+ мин', 'Routes by feel, 3+ min rest between attempts')], [L('Заминка', 'Cool-down'), L('Лёгкие трассы, растяжка предплечий', 'Easy routes, forearm stretch')]];
@@ -2473,7 +2530,7 @@ function sessionGuide(s) {
     g.steps = [[L('Основное', 'Main'), hrText(s.detail) || L('Прогулка 20–40 мин и мобильность', '20–40 min walk and mobility')]];
   }
   const why = PROTO_WHY[s.rule];
-  if (why) { g.critical = g.critical.filter(c => c.no !== s.rule); g.critical.unshift({no: s.rule, grade: why[0], text: L(why[1], why[2])}); }
+  if (why && !g.str) { g.critical = g.critical.filter(c => c.no !== s.rule); g.critical.unshift({no: s.rule, grade: why[0], text: L(why[1], why[2])}); }
   if (s.block != null) g.block = s.block ? L(`Неделя ${s.block} из 3 в блоке: ${s.block === 1 ? 'начало, работы меньше всего' : s.block === 2 ? 'работы больше, чем на прошлой, интенсивность та же' : 'больше всего работы, дальше — легче'}.`, `Week ${s.block} of 3 in the block: ${s.block === 1 ? 'the start, the least work' : s.block === 2 ? 'more work than last week, same intensity' : 'the most work; easier after this'}.`) : L('Лёгкая неделя: меньше объёма, одна короткая интенсивная часть.', 'Easy week: less volume, one short intense piece.');
   if (state.health?.track && (KINDS[k].impact || KINDS[k].hard)) crit(48, 'B/C', `Боль в месте травмы ≥2/10 во время тренировки — стоп${KINDS[k].sport === 'run' ? ' и пешком' : ''}${state.health.rule ? '. Твоё правило: ' + state.health.rule : ''}.`, `Pain at the injury site ≥2/10 during the session — stop${KINDS[k].sport === 'run' ? ' and walk' : ''}${state.health.rule ? '. Your rule: ' + state.health.rule : ''}.`);
   return g;
@@ -2483,6 +2540,7 @@ function guideHTML(s) {
   const noZones = !effFtp() && !effThr() && (KINDS[s.kind].sport === 'run' || KINDS[s.kind].sport === 'bike');
   return `<div class="guide"><p class="guide-goal">${esc(g.goal)}</p>${g.block ? `<p class="hint" style="margin:-4px 0 8px">${esc(g.block)}</p>` : ''}
     <div class="section-title">${L('Как делать', 'How to do it')}</div><div class="guide-steps">${g.steps.map(([a, b]) => `<div><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('')}</div>
+    ${g.str ? strListHTML(s, g.str) + `<div class="guide-steps">${g.after.map(([a, b]) => `<div><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('')}</div>` : ''}
     ${g.targets.length ? `<div class="section-title">${L('Твои цифры', 'Your numbers')}</div><ul class="plan-why">${g.targets.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
     ${noZones ? `<p class="hint" style="padding-top:6px"><button class="btn link" style="min-height:0;padding:0;display:inline;width:auto" data-a="zones-open">${L('Укажи FTP и пороговый темп', 'Add your FTP and threshold pace')}</button> ${L('— и здесь будут ватты и темп по зонам.', '— and this shows watts and pace by zone.')}</p>` : ''}
     ${g.critical.length ? `<div class="section-title">${L('Что критично', 'What matters most')}</div><ul class="guide-crit">${g.critical.map(c => `<li><span class="grade g${gradeKey(c.grade)}">${esc(gradeShort(c.grade))}</span><span>${esc(c.text)} <em class="muted">${L('правило', 'rule')} ${c.no}</em></span></li>`).join('')}</ul>` : ''}</div>`;
@@ -3393,6 +3451,10 @@ function settingsHTML() {
     ${blocksHTML()}
     <div class="wiz-row"><label class="field">${L('«Вечер» начинается', '“Evening” starts')}${tin('evening', p.evening)}</label><label class="field">${L('Дорога до и после встреч, мин', 'Travel around events, min')}<input data-pref="buffer" type="number" inputmode="numeric" min="0" max="90" step="5" value="${p.buffer}"></label></div>`;
 
+  // Strength: the equipment the exercises are picked for
+  h += `<div class="section-title">${L('Силовая', 'Strength')}</div><label class="field">${L('Где делаешь силовую', 'Where you do strength')}<select data-pref="equip">${[['gym', L('Зал', 'Gym')], ['db', L('Гантели дома', 'Dumbbells at home')], ['none', L('Без железа', 'No equipment')]].map(([v, n]) => `<option value="${v}" ${(p.equip || 'gym') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <p class="hint">${L('Под это подбираются упражнения. В дни поездки — всегда без железа.', 'Exercises are picked for this. On trip days, always no equipment.')}</p>`;
+
   // The usual week: folded; the plan wizard writes it, and it's for fine-tuning
   const tplMin = state.template.reduce((t, x) => t + x.min, 0);
   h += `<details class="set-more set-tpl"><summary>${L('Обычная неделя', 'Usual week')} <span class="muted num">· ${state.template.length} ${L('трен.', 'sessions')} · ${fHours(tplMin)}</span></summary>
@@ -3669,6 +3731,8 @@ document.addEventListener('click', ev => {
   if (a === 'undo') return undo(wk);
   if (a === 'dismiss') { lastChange = null; render(); return; }
   if (a === 'open') return sessionSheet(el.dataset.id);
+  if (a === 'str-ex') return strSheet(el.dataset.id, el.dataset.x);
+  if (a === 'str-swap') return strSwap(el.dataset.id, el.dataset.x);
   if (a === 'act') return openActivity(el.dataset.id);
   if (a === 'act-refresh') return refreshActivity();
   if (a === 'day') return daySheet(+el.dataset.i);
@@ -3878,7 +3942,7 @@ document.addEventListener('pointerdown', ev => { if (ev.target.closest('.chip'))
 // Debug hook for local testing (busy/acts injection); harmless in production.
 // What add-ons (food.js) may use; nothing else in the app depends on them.
 window.TrainApp = {hrText, loadWellness, get wellness() { return state.local.wellness; }, L, esc, kName, KINDS, fDur, fHours, effective, todayStr, DAYS, render, $, cloud, toast, icon, view, ymd, parseYmd, mondayOf, addDays, SPORTS, trainingSport, actSport, lang: () => lang, get state() { return state; }};
-window.trainDebug = {get state() { return state; }, applyProposal, setsHTML, chatRender, acceptPlan, pausePlan, resumePlan, tlSave, tlClamp, adoptLang, get lang() { return lang; }, varySessions, ensureWeek, place, guard, balanceLines, tripKind, run, get cloud() { return cloud; }, push, briefs, contribution, hrAuto, thrAuto, ftpAuto, effThr, effFtp, hrWords, trainStatus, breakOf, synced, openChat, chatContext, chatState: chat, fileChat, chatSheetHTML, openWizard, openOnboarding, onb, onbGo, hrTargets, hrText, wiz, rulesPlan, projectOutlook, outlookWeek, buildPlan, applyWeekPlan, makeWeekly, maybeWeekly, weeklyDue, planContext, proposalSheet, view, run, parse, onBusy, matchActs, render, persist, place, setBusy(wk, events) { state.local.busy[wk] = {at: Date.now(), events}; saveLocal(); onBusy(wk); }, setActs(list) { state.local.acts = {at: Date.now(), list, linked: true}; saveLocal(); for (const wk of Object.keys(state.weeks)) { const week = state.weeks[wk], before = snapshot(week), lines = matchActs(wk, week); if (lines.length) commit(wk, week, before, 'Garmin', lines); } render(); }};
+window.trainDebug = {get state() { return state; }, strengthPlan, strengthCtx, strSheet, strSwap, applyProposal, setsHTML, chatRender, acceptPlan, pausePlan, resumePlan, tlSave, tlClamp, adoptLang, get lang() { return lang; }, varySessions, ensureWeek, place, guard, balanceLines, tripKind, run, get cloud() { return cloud; }, push, briefs, contribution, hrAuto, thrAuto, ftpAuto, effThr, effFtp, hrWords, trainStatus, breakOf, synced, openChat, chatContext, chatState: chat, fileChat, chatSheetHTML, openWizard, openOnboarding, onb, onbGo, hrTargets, hrText, wiz, rulesPlan, projectOutlook, outlookWeek, buildPlan, applyWeekPlan, makeWeekly, maybeWeekly, weeklyDue, planContext, proposalSheet, view, run, parse, onBusy, matchActs, render, persist, place, setBusy(wk, events) { state.local.busy[wk] = {at: Date.now(), events}; saveLocal(); onBusy(wk); }, setActs(list) { state.local.acts = {at: Date.now(), list, linked: true}; saveLocal(); for (const wk of Object.keys(state.weeks)) { const week = state.weeks[wk], before = snapshot(week), lines = matchActs(wk, week); if (lines.length) commit(wk, week, before, 'Garmin', lines); } render(); }};
 
 // Back from Oura's consent screen: #oura=ok or #oura=<reason>.
 const ouraBack = (location.hash.match(/oura=([\w-]+)/) || [])[1];
