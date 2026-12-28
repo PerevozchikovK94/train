@@ -946,7 +946,7 @@ function run(text) {
       const s = week.sessions.find(x => x.day === day && x.status === 'planned');
       if (s) {
         const old = s.min, eff = effective(wk, s);
-        s.short = s.short || old; s.min = N; s.locked = true;
+        if (N < (s.short || old)) s.short = s.short || old; else delete s.short; s.min = N; s.locked = true;
         if (q.at != null) s.start = q.at; else if (!slotFree(windows(wk, day, week), s.start, N)) s.start = pickSlot(windows(wk, day, week), N, s.tod) ?? s.start;
         const tip = N >= old ? '' : s.kind === 'bike_q' && N < 60 ? L(' — внутри 2×8 мин sweet spot', ' — fit 2×8 min sweet spot inside') : s.kind === 'bike_long' && N < 120 ? L(' — просто ровный Z2', ' — just steady Z2') : eff.kind !== s.kind ? '' : L(' — то же, только короче', ' — same, just shorter');
         lines.push(L(`${kName(eff.kind)} в ${D[day]}: ${fDur(old)} → ${fDur(N)}${tip}`, `${kName(eff.kind)} on ${D[day]}: ${fDur(old)} → ${fDur(N)}${tip}`));
@@ -2522,7 +2522,7 @@ function strengthCtx(s) {
   for (const [w2, wo] of Object.entries(state.weeks)) for (const x of wo.sessions || []) if (x.kind === 'gym' && x.status === 'done' && x.day != null) { const d = ymd(addDays(parseYmd(w2), x.day)); if (d < date && (!last || d > last)) last = d; }
   for (const a of state.local.acts?.list || []) if (a.sport === 'gym') { const d = a.start.slice(0, 10); if (d < date && (!last || d > last)) last = d; }
   const g = gate(), trip = (week.away || []).includes(day) || !!raw.travel;
-  return {goal: p.goal, sports: p.sports || [], phase: ow?.phase || 'base', block: s.block ?? raw.block, min: s.short || s.min, equip: trip ? 'none' : state.prefs.equip || 'gym',
+  return {goal: p.goal, sports: p.sports || [], phase: ow?.phase || 'base', block: s.block ?? raw.block, min: s.min, equip: trip ? 'none' : state.prefs.equip || 'gym',
     idx, nextHard, gap: last ? Math.round((parseYmd(date) - parseYmd(last)) / 864e5) : null, health: !!state.health?.track, pain: !!(g.known && g.max > 0), swap: raw.str?.swap || {}};
 }
 function strengthPlan(s) { if (!window.TrainStrength || s.kind !== 'gym') return null; const c = strengthCtx(s); return c ? window.TrainStrength.build(c, L) : null; }
