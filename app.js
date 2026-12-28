@@ -567,12 +567,11 @@ function setGymMin(m, quiet) {
   }
   persist();
 }
-function gymAskHTML() {
-  if (state.prefs.gymMin || !state.template.some(t => t.kind === 'gym')) return '';
-  const h = gymHist(), g = gymGuess();
-  return `<section class="card gym-ask"><h3>${L('Сколько обычно длится твоя силовая?', 'How long is your usual strength session?')}</h3>
-    <p class="hint">${h ? L(`По Garmin за 8 недель — около ${fDur(h)}. `, `Garmin, last 8 weeks: about ${fDur(h)}. `) : ''}${L('Под это время соберу упражнения; в неделю разгрузки будет на треть короче.', 'I’ll fit the exercises to it; an easy week is a third shorter.')}</p>
-    <div class="chips-row wrap">${GYM_LENS.map(m => `<button class="chip" data-a="gym-len" data-m="${m}" aria-pressed="${m === g}">${fDur(m)}</button>`).join('')}</div></section>`;
+// In the gym session itself: how much time today — the exercises are built for the answer and rebuilt on a change.
+function gymLenHTML(s) {
+  if (s.kind !== 'gym' || s.status !== 'planned' || s.day == null) return '';
+  return `<div class="section-title">${L('Сколько у тебя времени', 'How much time you have')}</div><div class="chips-row wrap">${GYM_LENS.map(m => `<button class="chip" data-a="sheet-len" data-id="${s.id}" data-m="${m}" aria-pressed="${s.min === m}">${fDur(m)}</button>`).join('')}</div>
+    <p class="hint">${s.lenSet ? L(`Программа собрана под ${fDur(s.min)}. Поменяешь время — пересоберу.`, `The session is built for ${fDur(s.min)}. Change the time and I’ll rebuild it.`) : L(`Сейчас ${fDur(s.min)}. Выбери своё время — соберу программу под него.`, `Now ${fDur(s.min)}. Pick your time and I’ll build the session for it.`)}</p>`;
 }
 // Weeks built before v50 kept the usual week's text in every session: give future ones their block step once.
 // Only sessions still as the template made them (no assistant plan, not moved by hand, not done).
@@ -3119,7 +3118,6 @@ function alertsHTML(wk) {
   const ti = todayIdx(wk);
   if (state.health?.track && ti >= 0 && ti <= 6 && !state.checks[todayStr()]) h += `<button class="nudge" data-a="pain-open"><span>${L('Как сегодня? Боль не отмечена', 'How is it today? Pain not logged')}</span><span class="nudge-go">${L('Отметить', 'Log')} ›</span></button>`;
   if (ti >= 0 && ti <= 6) h += readyHTML('week');
-  if (ti >= 0 && ti <= 6) h += gymAskHTML();
   const g = gate();
   if (g.known && (g.doctor || g.stop)) h += `<section class="card alert"><div class="card-head"><h3>${g.doctor ? L('Напиши врачу', 'Message your doctor') : L('Стоп — напиши физио', 'Stop — message your physio')}</h3><button class="nav-btn link" data-a="pain-redo">${L('Изменить', 'Edit')}</button></div><p>${esc(g.doctor ? L(`Сидя ${g.c.sit}/10, ходьба ${g.c.walk}/10${g.c.rest ? ', в покое' : ''}: по твоим правилам это повод сразу написать. Бег, вел и стена на паузе.`, `Sitting ${g.c.sit}/10, walking ${g.c.walk}/10${g.c.rest ? ', at rest' : ''}: by your rules, message them now. Running, riding and climbing paused.`) : L(`${g.max}/10 — бег, вел и стена на паузе.`, `${g.max}/10 — running, riding and climbing paused.`))}</p></section>`;
   return h;
@@ -3593,10 +3591,10 @@ function sessionSheet(id) {
   if (raw.status === 'done' && raw.act?.id) return openActivity(raw.act.id, L(`По плану: ${kName(raw.kind)} · ${fDur(raw.short || raw.min)}`, `Planned: ${kName(raw.kind)} · ${fDur(raw.short || raw.min)}`), id);
   const when = s.day != null ? `${D[s.day]}${s.start != null ? ' · ' + hm(s.start) : ''} · ${fDur(s.min)}` : fDur(s.min);
   let h = `<div class="sheet-head"><h2>${esc(kName(s.kind))}</h2><button class="nav-btn" data-a="close-sheet">${L('Готово', 'Done')}</button></div><div class="sheet-scroll">
-    <p class="num" style="font-size:15px">${esc(when)}</p><p class="hint" style="margin:6px 0 4px">${esc(sDetail(s))}</p>${s.why ? `<p class="hint">${esc(whyText(s.why))}</p>` : ''}${s.capNote ? `<p class="hint" style="color:var(--warn)">${esc(s.capNote)}</p>` : ''}${s.rpe ? `<p class="hint">${L('Усилие', 'Effort')}: ${s.rpe}/10 · ${L('нагрузка', 'load')} ${sLoad(s)}</p>` : ''}${guideHTML(s)}`;
+    <p class="num" style="font-size:15px">${esc(when)}</p><p class="hint" style="margin:6px 0 4px">${esc(sDetail(s))}</p>${s.why ? `<p class="hint">${esc(whyText(s.why))}</p>` : ''}${s.capNote ? `<p class="hint" style="color:var(--warn)">${esc(s.capNote)}</p>` : ''}${s.rpe ? `<p class="hint">${L('Усилие', 'Effort')}: ${s.rpe}/10 · ${L('нагрузка', 'load')} ${sLoad(s)}</p>` : ''}${gymLenHTML({...s, lenSet: raw.lenSet})}${guideHTML(s)}`;
   if (s.status === 'planned' || s.status === 'skipped' || s.status === 'done') {
     h += `<div class="section-title">${L('Перенести на', 'Move to')}</div><div class="chips-row" style="flex-wrap:wrap">${D.map((d, i) => `<button class="chip" data-a="sheet-move" data-id="${id}" data-d="${i}" ${i < ti ? 'disabled style="opacity:.35"' : ''} aria-pressed="${s.day === i}">${d}</button>`).join('')}</div>
-      <div class="section-title">${L('Есть только', 'Only have')}</div><div class="chips-row">${[30, 45, 60, 90].map(m => `<button class="chip" data-a="sheet-min" data-id="${id}" data-m="${m}">${fDur(m)}</button>`).join('')}</div>
+      ${s.kind === 'gym' && s.status === 'planned' ? '' : `<div class="section-title">${L('Есть только', 'Only have')}</div><div class="chips-row">${[30, 45, 60, 90].map(m => `<button class="chip" data-a="sheet-min" data-id="${id}" data-m="${m}">${fDur(m)}</button>`).join('')}</div>`}
       <div class="stack" style="padding-top:16px">${s.status !== 'done' ? `<button class="btn quiet" data-a="mark" data-id="${id}" data-st="done">${L('Сделал', 'Done')}</button>` : ''}${s.status === 'planned' ? `<button class="btn quiet" data-a="mark" data-id="${id}" data-st="skipped">${L('Пропустил / не смогу', 'Skipped / can’t make it')}</button>` : ''}${s.status !== 'planned' ? `<button class="btn quiet" data-a="mark" data-id="${id}" data-st="planned">${L('Вернуть в план', 'Back to plan')}</button>` : ''}</div>`;
   }
   openSheet(h + '</div>');
@@ -3939,7 +3937,6 @@ document.addEventListener('click', ev => {
   if (a === 'dismiss') { lastChange = null; render(); return; }
   if (a === 'ready-ease') return readyEase(el.dataset.id);
   if (a === 'ready-move') return readyMove(el.dataset.id);
-  if (a === 'gym-len') { const m = +el.dataset.m; setGymMin(m); toast(L(`Силовая — ${fDur(m)}. Поменять можно в настройках`, `Strength — ${fDur(m)}. Change it in settings`)); render(); return; }
   if (a === 'ready-keep') { state.local.readyKeep = todayStr(); saveLocal(); render(); return; }
   if (a === 'open') return sessionSheet(el.dataset.id);
   if (a === 'str-ex') return strSheet(el.dataset.id, el.dataset.x);
@@ -3949,6 +3946,7 @@ document.addEventListener('click', ev => {
   if (a === 'act-refresh') return refreshActivity();
   if (a === 'day') return daySheet(+el.dataset.i);
   if (a === 'sheet-move') { const s = state.weeks[wk].sessions.find(x => x.id === el.dataset.id); closeSheet(); return runOn(s, `перенеси на ${DAYS_RU[+el.dataset.d]}`, `move to ${DAYS_EN[+el.dataset.d]}`); }
+  if (a === 'sheet-len') { const s = state.weeks[wk].sessions.find(x => x.id === el.dataset.id); if (!s) return; if (+el.dataset.m !== s.min) runOn(s, `${DAYS_RU[s.day]} ${el.dataset.m} минут`, `${el.dataset.m} min ${DAYS_EN[s.day]}`); s.lenSet = true; persist(); return sessionSheet(s.id); }
   if (a === 'sheet-min') { const s = state.weeks[wk].sessions.find(x => x.id === el.dataset.id); closeSheet(); return runOn(s, `${DAYS_RU[s.day]} ${el.dataset.m} минут`, `${el.dataset.m} min ${DAYS_EN[s.day]}`); }
   if (a === 'mark') {
     const week = state.weeks[wk], s = week.sessions.find(x => x.id === el.dataset.id), st = el.dataset.st;
@@ -4155,7 +4153,7 @@ document.addEventListener('pointerdown', ev => { if (ev.target.closest('.chip'))
 // Debug hook for local testing (busy/acts injection); harmless in production.
 // What add-ons (food.js) may use; nothing else in the app depends on them.
 window.TrainApp = {hrText, loadWellness, readyHTML, get wellness() { return state.local.wellness; }, L, esc, kName, KINDS, fDur, fHours, effective, todayStr, DAYS, render, $, cloud, toast, icon, view, ymd, parseYmd, mondayOf, addDays, SPORTS, trainingSport, actSport, lang: () => lang, get state() { return state; }};
-window.trainDebug = {setGymMin, gymMinFor, gymAskHTML, readiness, readyAdvice, readyEase, readyMove, weekMoves, drillsFor, drillSheet, get state() { return state; }, strengthPlan, strengthCtx, strSheet, strSwap, applyProposal, setsHTML, chatRender, acceptPlan, pausePlan, resumePlan, tlSave, tlClamp, adoptLang, get lang() { return lang; }, varySessions, ensureWeek, place, guard, balanceLines, tripKind, run, get cloud() { return cloud; }, push, briefs, contribution, hrAuto, thrAuto, ftpAuto, effThr, effFtp, hrWords, trainStatus, breakOf, synced, openChat, chatContext, chatState: chat, fileChat, chatSheetHTML, openWizard, openOnboarding, onb, onbGo, hrTargets, hrText, wiz, rulesPlan, projectOutlook, outlookWeek, buildPlan, applyWeekPlan, makeWeekly, maybeWeekly, weeklyDue, planContext, proposalSheet, view, run, parse, onBusy, matchActs, render, persist, place, setBusy(wk, events) { state.local.busy[wk] = {at: Date.now(), events}; saveLocal(); onBusy(wk); }, setActs(list) { state.local.acts = {at: Date.now(), list, linked: true}; saveLocal(); for (const wk of Object.keys(state.weeks)) { const week = state.weeks[wk], before = snapshot(week), lines = matchActs(wk, week); if (lines.length) commit(wk, week, before, 'Garmin', lines); } render(); }};
+window.trainDebug = {setGymMin, gymMinFor, gymLenHTML, sessionSheet, readiness, readyAdvice, readyEase, readyMove, weekMoves, drillsFor, drillSheet, get state() { return state; }, strengthPlan, strengthCtx, strSheet, strSwap, applyProposal, setsHTML, chatRender, acceptPlan, pausePlan, resumePlan, tlSave, tlClamp, adoptLang, get lang() { return lang; }, varySessions, ensureWeek, place, guard, balanceLines, tripKind, run, get cloud() { return cloud; }, push, briefs, contribution, hrAuto, thrAuto, ftpAuto, effThr, effFtp, hrWords, trainStatus, breakOf, synced, openChat, chatContext, chatState: chat, fileChat, chatSheetHTML, openWizard, openOnboarding, onb, onbGo, hrTargets, hrText, wiz, rulesPlan, projectOutlook, outlookWeek, buildPlan, applyWeekPlan, makeWeekly, maybeWeekly, weeklyDue, planContext, proposalSheet, view, run, parse, onBusy, matchActs, render, persist, place, setBusy(wk, events) { state.local.busy[wk] = {at: Date.now(), events}; saveLocal(); onBusy(wk); }, setActs(list) { state.local.acts = {at: Date.now(), list, linked: true}; saveLocal(); for (const wk of Object.keys(state.weeks)) { const week = state.weeks[wk], before = snapshot(week), lines = matchActs(wk, week); if (lines.length) commit(wk, week, before, 'Garmin', lines); } render(); }};
 
 // Back from Oura's consent screen: #oura=ok or #oura=<reason>.
 const ouraBack = (location.hash.match(/oura=([\w-]+)/) || [])[1];
