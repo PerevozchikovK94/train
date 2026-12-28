@@ -540,6 +540,40 @@ function varySessions(wk, sessions) {
   }
   return sessions;
 }
+// The gym session's length is the person's, not the planner's guess: asked once (a card on the week, or in the plan
+// wizard), then every gym session is that long — an easy week takes the usual cut from it (rule 77), and the strength
+// plan picks how many exercises fit (strength.js count()).
+const GYM_LENS = [30, 45, 60, 75, 90];
+const nearLen = m => GYM_LENS.reduce((b, x) => Math.abs(x - m) < Math.abs(b - m) ? x : b, 60);
+function gymHist() { // the median Garmin strength session over 8 weeks, or null with fewer than 2
+  const from = ymd(addDays(mondayOf(new Date()), -56));
+  const xs = (state.local.acts?.list || []).filter(a => a.sport === 'gym' && a.start.slice(0, 10) >= from).map(a => a.min).sort((a, b) => a - b);
+  return xs.length >= 2 ? xs[Math.floor(xs.length / 2)] : null;
+}
+const gymGuess = () => state.prefs.gymMin || (gymHist() ? nearLen(gymHist()) : state.template.find(t => t.kind === 'gym')?.min || 60);
+function gymMinFor(wk) { const g = state.prefs.gymMin; if (!g) return null; const k = PHASE_SCALE[outlookWeek(wk)?.phase] || 1; return Math.max(20, Math.round(g * k / 5) * 5); }
+function setGymMin(m, quiet) {
+  state.prefs.gymMin = m;
+  for (const t of state.template) if (t.kind === 'gym') t.min = m;
+  const cur = ymd(mondayOf(new Date()));
+  for (const [w, x] of Object.entries(state.weeks)) {
+    if (w < cur) continue;
+    const ti = todayIdx(w), hit = x.sessions.filter(s => s.kind === 'gym' && s.status === 'planned' && !s.locked && !s.travel && (s.day == null || s.day >= ti) && s.min !== gymMinFor(w));
+    if (!hit.length) continue;
+    const before = snapshot(x);
+    for (const s of hit) { s.min = gymMinFor(w); delete s.short; }
+    place(w, x);
+    commit(w, x, before, L('длительность силовой', 'strength session length'), [], {silent: quiet || w !== view.wk});
+  }
+  persist();
+}
+function gymAskHTML() {
+  if (state.prefs.gymMin || !state.template.some(t => t.kind === 'gym')) return '';
+  const h = gymHist(), g = gymGuess();
+  return `<section class="card gym-ask"><h3>${L('Сколько обычно длится твоя силовая?', 'How long is your usual strength session?')}</h3>
+    <p class="hint">${h ? L(`По Garmin за 8 недель — около ${fDur(h)}. `, `Garmin, last 8 weeks: about ${fDur(h)}. `) : ''}${L('Под это время соберу упражнения; в неделю разгрузки будет на треть короче.', 'I’ll fit the exercises to it; an easy week is a third shorter.')}</p>
+    <div class="chips-row wrap">${GYM_LENS.map(m => `<button class="chip" data-a="gym-len" data-m="${m}" aria-pressed="${m === g}">${fDur(m)}</button>`).join('')}</div></section>`;
+}
 // Weeks built before v50 kept the usual week's text in every session: give future ones their block step once.
 // Only sessions still as the template made them (no assistant plan, not moved by hand, not done).
 function revary(wk, week) {
@@ -1589,7 +1623,7 @@ const nextMonday = () => ymd(addDays(mondayOf(new Date()), 7));
 
 function answersCtx(a) {
   return {goal: GOALS[a.goal]?.[0] || a.goal, ...(a.goal === 'event' ? {event: {date: a.eventDate || 'не указана', what: a.eventName || 'не указано'}} : {}),
-    sports: a.sports.map(sp => SPORTS[sp][0]), sessions_per_week: a.days, hours_per_week: a.hours, ...(a.notes ? {notes: a.notes} : {})};
+    sports: a.sports.map(sp => SPORTS[sp][0]), sessions_per_week: a.days, hours_per_week: a.hours, ...(a.sports.includes('gym') && (a.gymMin || state.prefs.gymMin) ? {gym_session_min: a.gymMin || state.prefs.gymMin} : {}), ...(a.notes ? {notes: a.notes} : {})};
 }
 // Twelve weeks of Garmin, week by week, and each sport over the last eight: the base the plan starts from.
 function histStats(weeks = 8) {
@@ -1681,6 +1715,7 @@ function rulesPlan(a, t) {
   let f = Math.max(0.5, Math.min(1.5, a.hours * 60 / base));
   if (a.goal === 'back') f = Math.min(f, 0.8);
   for (const x of out) x.min = Math.round(Math.max(30, Math.min(300, KINDS[x.kind].min * f)) / 5) * 5;
+  if (a.gymMin) for (const x of out) if (x.kind === 'gym') x.min = a.gymMin;
   out.sort((x, y) => x.day - y.day);
   const names = sp.map(x => L(SPORTS[x][0], SPORTS[x][1]).toLowerCase()).join(', ');
   return {by: 'rules', summary: L(`${n} трен. в неделю, около ${fHours(out.reduce((t, x) => t + x.min, 0))}: ${names}`, `${n} sessions a week, about ${fHours(out.reduce((t, x) => t + x.min, 0))}: ${names}`),
@@ -1863,10 +1898,10 @@ function planTarget() {
   return ti <= 4 ? {wk: cur, from: ti} : {wk: nextMonday(), from: 0};
 }
 function prefillAnswers() {
-  if (state.plan) return {...state.plan, sports: state.plan.sports.slice()};
+  if (state.plan) return {...state.plan, sports: state.plan.sports.slice(), gymMin: gymGuess()};
   const st = histStats(8), fromHist = PLAN_SPORTS.filter(sp => (st.by[sp]?.sessions || 0) >= 2);
   const sports = fromHist.length ? fromHist : [...new Set(state.template.map(t => KINDS[t.kind].sport))].filter(sp => PLAN_SPORTS.includes(sp));
-  return {goal: null, sports, days: Math.max(2, Math.min(6, Math.round(st.n) || 3)), hours: st.n ? [2, 3, 4, 5, 6, 8, 10].reduce((b, h) => Math.abs(h - st.hours) < Math.abs(b - st.hours) ? h : b, 4) : 4, notes: '', eventDate: '', eventName: '', fromHist: fromHist.length > 0};
+  return {goal: null, sports, days: Math.max(2, Math.min(6, Math.round(st.n) || 3)), hours: st.n ? [2, 3, 4, 5, 6, 8, 10].reduce((b, h) => Math.abs(h - st.hours) < Math.abs(b - st.hours) ? h : b, 4) : 4, notes: '', eventDate: '', eventName: '', gymMin: gymGuess(), fromHist: fromHist.length > 0};
 }
 function openWizard() {
   wiz.step = 0; wiz.a = prefillAnswers(); wiz.result = null; wiz.error = null; wiz.busy = false;
@@ -1897,6 +1932,7 @@ function wizHTML() {
     body = `<h2 class="wiz-h">${L('Сколько времени?', 'How much time?')}</h2>${state.local.acts?.list?.length ? `<p class="hint">${L(`Последние 8 недель: в среднем ${r1(s8.n).toLocaleString('ru-RU')} трен. и ${fHours(s8.hours * 60)} в неделю.`, `Last 8 weeks: on average ${r1(s8.n)} sessions and ${fHours(s8.hours * 60)} a week.`)}</p>` : ''}
       <div class="section-title">${L('Тренировок в неделю', 'Sessions a week')}</div><div class="seg">${[1, 2, 3, 4, 5, 6].map(n => `<button data-a="wiz-days" data-n="${n}" aria-pressed="${a.days === n}">${n}</button>`).join('')}</div>
       <div class="section-title">${L('Часов в неделю', 'Hours a week')}</div><div class="chips-row wrap">${[2, 3, 4, 5, 6, 8, 10].map(h => `<button class="chip" data-a="wiz-hours" data-h="${h}" aria-pressed="${a.hours === h}">${h === 10 ? '10+' : h}${L(' ч', ' h')}</button>`).join('')}</div>
+      ${a.sports.includes('gym') ? `<div class="section-title">${L('Силовая — сколько длится', 'Strength — how long')}</div><div class="chips-row wrap">${GYM_LENS.map(m => `<button class="chip" data-a="wiz-gym" data-m="${m}" aria-pressed="${a.gymMin === m}">${fDur(m)}</button>`).join('')}</div>${gymHist() ? `<p class="hint">${L(`По Garmin — около ${fDur(gymHist())}`, `Garmin: about ${fDur(gymHist())}`)}</p>` : ''}` : ''}
       <div class="section-title">${L('Что учесть', 'Anything to know')}</div><textarea class="wiz-notes" data-wiz="notes" rows="3" placeholder="${L('Травмы, любимые дни, длинная с друзьями в субботу…', 'Injuries, favourite days, Saturday group ride…')}">${esc(a.notes)}</textarea>
       <div class="stack wiz-go"><button class="btn primary" data-a="wiz-build">${L('Собрать план', 'Build the plan')}</button>
       <p class="hint" style="text-align:center">${cloud.ai ? L('Ассистент посмотрит тренировки за 12 недель, боль и календарь', 'The assistant looks at 12 weeks of workouts, pain and your calendar') : L('Соберу по правилам. Войди — и план соберёт ассистент по твоей истории', 'I’ll build it by rules. Sign in and the assistant will use your history')}</p></div>`;
@@ -1936,6 +1972,8 @@ function acceptPlan() {
   const a = wiz.a, t = r.target;
   const prev = JSON.stringify({plan: state.plan, template: state.template, asks: state.asks, planSkip: state.planSkip || null, prop: state.proposals[t.wk] || null});
   state.plan = {goal: a.goal, sports: a.sports, days: a.days, hours: a.hours, notes: a.notes, eventDate: a.eventDate, eventName: a.eventName, at: isoNow(), by: r.by, summary: r.summary, rationale: r.rationale, start: t.wk, outlook: r.outlook};
+  if (a.sports.includes('gym') && a.gymMin) state.prefs.gymMin = a.gymMin;
+  if (r.base?.length && state.prefs.gymMin) for (const x of r.base) if (x.kind === 'gym') x.min = state.prefs.gymMin;
   if (r.base?.length) { state.template = r.base.map(x => ({id: 't-' + rid(), kind: x.kind, day: x.day, tod: x.tod, min: x.min, anchor: false, note: '', ...(x.detail ? {detail: x.detail} : {}), ...(x.key ? {key: true} : {})})); dropUntouched(t.wk); }
   // The sports were just chosen: no "4 weeks without…" questions about them for a month.
   state.asks = Object.fromEntries(a.sports.map(sp => [sp, {c: 'keep', at: todayStr()}]));
@@ -1953,7 +1991,7 @@ function applyWeekPlan(wk, p, text) {
   if (!week) { toast(L('Эта неделя уже прошла', 'This week is over')); return false; }
   const ti = todayIdx(wk), before = snapshot(week);
   const keep = week.sessions.filter(s => s.status !== 'planned' || (s.day != null && s.day < ti));
-  const add = p.sessions.filter(x => x.day >= Math.max(ti, 0)).map((x, i) => newSession({id: 'p' + i, kind: x.kind, min: x.min, day: x.day, tod: x.tod, anchor: false, note: '', detail: x.detail, key: x.key}));
+  const add = p.sessions.filter(x => x.day >= Math.max(ti, 0)).map((x, i) => newSession({id: 'p' + i, kind: x.kind, min: x.kind === 'gym' && gymMinFor(wk) ? gymMinFor(wk) : x.min, day: x.day, tod: x.tod, anchor: false, note: '', detail: x.detail, key: x.key}));
   week.sessions = [...keep, ...add];
   week.planBy = p.by || 'ai'; week.planNote = p.summary;
   const guardLines = guard(wk, week);
@@ -3081,6 +3119,7 @@ function alertsHTML(wk) {
   const ti = todayIdx(wk);
   if (state.health?.track && ti >= 0 && ti <= 6 && !state.checks[todayStr()]) h += `<button class="nudge" data-a="pain-open"><span>${L('Как сегодня? Боль не отмечена', 'How is it today? Pain not logged')}</span><span class="nudge-go">${L('Отметить', 'Log')} ›</span></button>`;
   if (ti >= 0 && ti <= 6) h += readyHTML('week');
+  if (ti >= 0 && ti <= 6) h += gymAskHTML();
   const g = gate();
   if (g.known && (g.doctor || g.stop)) h += `<section class="card alert"><div class="card-head"><h3>${g.doctor ? L('Напиши врачу', 'Message your doctor') : L('Стоп — напиши физио', 'Stop — message your physio')}</h3><button class="nav-btn link" data-a="pain-redo">${L('Изменить', 'Edit')}</button></div><p>${esc(g.doctor ? L(`Сидя ${g.c.sit}/10, ходьба ${g.c.walk}/10${g.c.rest ? ', в покое' : ''}: по твоим правилам это повод сразу написать. Бег, вел и стена на паузе.`, `Sitting ${g.c.sit}/10, walking ${g.c.walk}/10${g.c.rest ? ', at rest' : ''}: by your rules, message them now. Running, riding and climbing paused.`) : L(`${g.max}/10 — бег, вел и стена на паузе.`, `${g.max}/10 — running, riding and climbing paused.`))}</p></section>`;
   return h;
@@ -3618,7 +3657,9 @@ function settingsHTML() {
 
   // Strength: the equipment the exercises are picked for
   h += `<div class="section-title">${L('Силовая', 'Strength')}</div><label class="field">${L('Где делаешь силовую', 'Where you do strength')}<select data-pref="equip">${[['gym', L('Зал', 'Gym')], ['db', L('Гантели дома', 'Dumbbells at home')], ['none', L('Без железа', 'No equipment')]].map(([v, n]) => `<option value="${v}" ${(p.equip || 'gym') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-    <p class="hint">${L('Под это подбираются упражнения. В дни поездки — всегда без железа.', 'Exercises are picked for this. On trip days, always no equipment.')}</p>`;
+    <p class="hint">${L('Под это подбираются упражнения. В дни поездки — всегда без железа.', 'Exercises are picked for this. On trip days, always no equipment.')}</p>
+    <label class="field">${L('Сколько длится', 'How long it takes')}<select data-pref="gymMin">${(state.prefs.gymMin ? [] : [['', L('не задано', 'not set')]]).concat(GYM_LENS.map(m => [m, fDur(m)])).map(([v, n]) => `<option value="${v}" ${String(state.prefs.gymMin || '') === String(v) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <p class="hint">${L('Все силовые встают на это время, неделя разгрузки — на треть короче.', 'Every strength session takes this long; an easy week is a third shorter.')}</p>`;
 
   // The usual week: folded; the plan wizard writes it, and it's for fine-tuning
   const tplMin = state.template.reduce((t, x) => t + x.min, 0);
@@ -3856,6 +3897,7 @@ document.addEventListener('click', ev => {
   if (a === 'wiz-sport') { const sp = el.dataset.s, i = wiz.a.sports.indexOf(sp); if (i >= 0) wiz.a.sports.splice(i, 1); else wiz.a.sports.push(sp); return wizRender(); }
   if (a === 'wiz-tri') { const on = TRI.every(x => wiz.a.sports.includes(x)); wiz.a.sports = on ? wiz.a.sports.filter(x => !TRI.includes(x)) : [...new Set([...wiz.a.sports, ...TRI])]; return wizRender(); }
   if (a === 'wiz-days') { wiz.a.days = +el.dataset.n; wiz.keepScroll = true; return wizRender(); }
+  if (a === 'wiz-gym') { wiz.a.gymMin = +el.dataset.m; wiz.keepScroll = true; return wizRender(); }
   if (a === 'wiz-hours') { wiz.a.hours = +el.dataset.h; wiz.keepScroll = true; return wizRender(); }
   if (a === 'wiz-next') { wiz.step++; return wizRender(); }
   if (a === 'wiz-back') { wiz.step = wiz.step === 3 ? 2 : Math.max(0, wiz.step - 1); return wizRender(); }
@@ -3897,6 +3939,7 @@ document.addEventListener('click', ev => {
   if (a === 'dismiss') { lastChange = null; render(); return; }
   if (a === 'ready-ease') return readyEase(el.dataset.id);
   if (a === 'ready-move') return readyMove(el.dataset.id);
+  if (a === 'gym-len') { const m = +el.dataset.m; setGymMin(m); toast(L(`Силовая — ${fDur(m)}. Поменять можно в настройках`, `Strength — ${fDur(m)}. Change it in settings`)); render(); return; }
   if (a === 'ready-keep') { state.local.readyKeep = todayStr(); saveLocal(); render(); return; }
   if (a === 'open') return sessionSheet(el.dataset.id);
   if (a === 'str-ex') return strSheet(el.dataset.id, el.dataset.x);
@@ -4077,6 +4120,7 @@ document.addEventListener('change', ev => {
   }
   if (el.dataset.pref != null) {
     const f = el.dataset.pref;
+    if (f === 'gymMin') { if (+el.value) setGymMin(+el.value); if (view.v === 'settings') render(); return; }
     state.prefs[f] = f === 'work' ? el.checked : f === 'buffer' ? Math.max(0, Math.min(90, +el.value || 0)) : el.value;
     persist(); if (f === 'work' && view.v === 'settings') render();
   }
@@ -4111,7 +4155,7 @@ document.addEventListener('pointerdown', ev => { if (ev.target.closest('.chip'))
 // Debug hook for local testing (busy/acts injection); harmless in production.
 // What add-ons (food.js) may use; nothing else in the app depends on them.
 window.TrainApp = {hrText, loadWellness, readyHTML, get wellness() { return state.local.wellness; }, L, esc, kName, KINDS, fDur, fHours, effective, todayStr, DAYS, render, $, cloud, toast, icon, view, ymd, parseYmd, mondayOf, addDays, SPORTS, trainingSport, actSport, lang: () => lang, get state() { return state; }};
-window.trainDebug = {readiness, readyAdvice, readyEase, readyMove, weekMoves, drillsFor, drillSheet, get state() { return state; }, strengthPlan, strengthCtx, strSheet, strSwap, applyProposal, setsHTML, chatRender, acceptPlan, pausePlan, resumePlan, tlSave, tlClamp, adoptLang, get lang() { return lang; }, varySessions, ensureWeek, place, guard, balanceLines, tripKind, run, get cloud() { return cloud; }, push, briefs, contribution, hrAuto, thrAuto, ftpAuto, effThr, effFtp, hrWords, trainStatus, breakOf, synced, openChat, chatContext, chatState: chat, fileChat, chatSheetHTML, openWizard, openOnboarding, onb, onbGo, hrTargets, hrText, wiz, rulesPlan, projectOutlook, outlookWeek, buildPlan, applyWeekPlan, makeWeekly, maybeWeekly, weeklyDue, planContext, proposalSheet, view, run, parse, onBusy, matchActs, render, persist, place, setBusy(wk, events) { state.local.busy[wk] = {at: Date.now(), events}; saveLocal(); onBusy(wk); }, setActs(list) { state.local.acts = {at: Date.now(), list, linked: true}; saveLocal(); for (const wk of Object.keys(state.weeks)) { const week = state.weeks[wk], before = snapshot(week), lines = matchActs(wk, week); if (lines.length) commit(wk, week, before, 'Garmin', lines); } render(); }};
+window.trainDebug = {setGymMin, gymMinFor, gymAskHTML, readiness, readyAdvice, readyEase, readyMove, weekMoves, drillsFor, drillSheet, get state() { return state; }, strengthPlan, strengthCtx, strSheet, strSwap, applyProposal, setsHTML, chatRender, acceptPlan, pausePlan, resumePlan, tlSave, tlClamp, adoptLang, get lang() { return lang; }, varySessions, ensureWeek, place, guard, balanceLines, tripKind, run, get cloud() { return cloud; }, push, briefs, contribution, hrAuto, thrAuto, ftpAuto, effThr, effFtp, hrWords, trainStatus, breakOf, synced, openChat, chatContext, chatState: chat, fileChat, chatSheetHTML, openWizard, openOnboarding, onb, onbGo, hrTargets, hrText, wiz, rulesPlan, projectOutlook, outlookWeek, buildPlan, applyWeekPlan, makeWeekly, maybeWeekly, weeklyDue, planContext, proposalSheet, view, run, parse, onBusy, matchActs, render, persist, place, setBusy(wk, events) { state.local.busy[wk] = {at: Date.now(), events}; saveLocal(); onBusy(wk); }, setActs(list) { state.local.acts = {at: Date.now(), list, linked: true}; saveLocal(); for (const wk of Object.keys(state.weeks)) { const week = state.weeks[wk], before = snapshot(week), lines = matchActs(wk, week); if (lines.length) commit(wk, week, before, 'Garmin', lines); } render(); }};
 
 // Back from Oura's consent screen: #oura=ok or #oura=<reason>.
 const ouraBack = (location.hash.match(/oura=([\w-]+)/) || [])[1];
