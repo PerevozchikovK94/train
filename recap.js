@@ -28,6 +28,7 @@
   let el = null, raf = 0;
   const $r = s => el?.querySelector(s);
 
+  const WAIT = [3, 10, 30, 60]; // seconds between tries, longer while nothing comes
   async function loadTracks(run) {
     const d = await fn('activities', {from: `${YEAR}-01-01`, to: `${YEAR}-12-31`});
     if (d.error || d.linked === false) throw new Error(d.error || 'garmin_unavailable');
@@ -35,30 +36,34 @@
     const have = await store('readonly', s => { const o = {result: {}}; for (const a of acts) { const q = s.get(key(a)); q.onsuccess = () => { if (q.result) o.result[a.id] = q.result; }; } return o; }) || {};
     let todo = acts.filter(a => !have[a.id]).map(a => a.id), done = acts.length - todo.length;
     progress(L('Треки из Garmin', 'Tracks from Garmin'), done, acts.length);
-    for (let round = 0; round < 3 && todo.length; round++) {
-      if (round) await new Promise(r => setTimeout(r, 2500 * round)); // Garmin asked to slow down, or a request failed
-      const parts = [], again = []; for (let i = 0; i < todo.length; i += 6) parts.push(todo.slice(i, i + 6));
+    // The key is fine by now (the list above came with it), so any refusal here means "not now": leave Garmin alone for a
+    // while and go on from what has loaded. An activity that fails by itself three times is left out of the film.
+    const tries = {}; let idle = 0; R.missed = 0;
+    while (todo.length && run === R.run) {
+      const parts = [], again = [], before = done; let refused = false; for (let i = 0; i < todo.length; i += 6) parts.push(todo.slice(i, i + 6));
       await Promise.all([0, 1].map(async () => {
-        while (parts.length && run === R.run) {
-          const ids = parts.shift(), r = await fn('tracks', {ids});
-          if (r.error === 'key_rejected') throw new Error('key_rejected');
-          const got = r.tracks || [], ok = got.filter(t => !t.error);
+        while (parts.length && !refused && run === R.run) {
+          const ids = parts.shift(), r = await fn('tracks', {ids}), got = r.tracks || [], ok = got.filter(t => !t.error), busy = !!r.error || got.some(t => t.error === 'busy');
+          if (busy) refused = true;
           for (const t of ok) have[t.id] = t.none ? {none: true} : {line: t.line, ele: t.ele};
           if (ok.length) await store('readwrite', s => { for (const t of ok) s.put(have[t.id], `${uid}:${t.id}`); });
-          again.push(...ids.filter(id => !have[id])); done += ok.length; if (run === R.run) progress(L('Треки из Garmin', 'Tracks from Garmin'), done, acts.length);
+          for (const id of ids) if (!have[id]) { if (busy || (tries[id] = (tries[id] || 0) + 1) < 3) again.push(id); else R.missed++; }
+          done += ok.length; if (run === R.run) progress(L('Треки из Garmin', 'Tracks from Garmin'), done, acts.length);
         }
       }));
-      todo = again;
+      todo = [...again, ...parts.flat()]; if (!todo.length || run !== R.run) break;
+      idle = done > before || !refused ? 0 : idle + 1; if (idle >= WAIT.length) throw new Error('garmin_unavailable');
+      if (refused) progress(L('Garmin просит паузу, продолжу сам', 'Garmin asked for a pause, carrying on soon'), done, acts.length);
+      await new Promise(r => setTimeout(r, WAIT[idle] * 1000));
     }
-    R.missed = todo.length;
     return acts.filter(a => have[a.id]?.line).map(a => ({...a, ...have[a.id]}));
   }
-  const script = src => new Promise((ok, no) => { if (window.TrainFilm) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { s.remove(); no(new Error('offline')); }; document.head.appendChild(s); });
+  const script = (src, name) => new Promise((ok, no) => { if (window[name]) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { s.remove(); no(new Error('offline')); }; document.head.appendChild(s); });
 
   async function start() {
     const run = ++R.run; stop(); R.film = null; R.file = null; R.stage = 'load'; paint();
     try {
-      await Promise.all([script('film/film.js?v=81'), script('film/jersey.js?v=81')]);
+      await Promise.all([script('film/film.js?v=82', 'TrainFilm'), script('film/jersey.js?v=82', 'TrainJersey')]);
       if (!R.acts) R.acts = await loadTracks(run);
       if (run !== R.run) return;
       const has = s => R.acts.some(a => a.sport === s);
