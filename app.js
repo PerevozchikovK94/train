@@ -67,6 +67,11 @@ const toMin = hm => { const [h, m] = String(hm).split(':').map(Number); return h
 const hm = m => `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`;
 const fDur = m => m < 90 ? L(`${m} мин`, `${m} min`) : L(`${Math.floor(m / 60)} ч${m % 60 ? ' ' + (m % 60) + ' мин' : ''}`, `${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) + ' min' : ''}`);
 const fHours = m => (Math.round(m / 6) / 10).toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-GB') + L(' ч', ' h');
+// The same in a line that fits the large title: «28 дек – 3 янв».
+function weekTitleShort(wk) {
+  const a = parseYmd(wk), b = addDays(a, 6), f = d => d.toLocaleDateString(L('ru-RU', 'en-GB'), {day: 'numeric', month: 'short'}).replace('.', '').replace(/ /g, '\u00a0');
+  return a.getMonth() === b.getMonth() ? `${a.getDate()}–${b.getDate()}\u00a0${b.toLocaleDateString(L('ru-RU', 'en-GB'), {day: 'numeric', month: 'long'}).split(' ')[1]}` : `${f(a)}\u00a0– ${f(b)}`;
+}
 function weekTitle(wk) {
   const a = parseYmd(wk), b = addDays(a, 6);
   if (lang === 'ru') return a.getMonth() === b.getMonth() ? `${a.getDate()}–${b.getDate()} ${MONTHS_RU[b.getMonth()]}` : `${a.getDate()} ${MONTHS_RU[a.getMonth()]} – ${b.getDate()} ${MONTHS_RU[b.getMonth()]}`;
@@ -2305,8 +2310,7 @@ const share = (a, b) => b ? Math.round(a / b * 100) : 0;
 function programHTML() {
   const cur = ymd(mondayOf(new Date())), p = state.plan, ow = outlookWeek(cur);
   const sub = p ? `${L(GOALS[p.goal]?.[0] || '', GOALS[p.goal]?.[1] || '')}${p.goal === 'event' && p.eventName ? ' · ' + p.eventName : ''}${ow ? ' · ' + L(`неделя ${ow.week} из ${ow.of}`, `week ${ow.week} of ${ow.of}`) : ''}` : L('Плана пока нет', 'No plan yet');
-  let h = `<main class="screen"><header class="nav"><div class="nav-row"><button class="nav-btn" data-a="back">${icon('left')}${L('Неделя', 'Week')}</button><span class="nav-right"><button class="nav-btn icon-btn" data-a="settings" aria-label="${L('Настройки', 'Settings')}">${icon('gear', 22)}</button></span></div>
-    <h1>${L('Программа', 'Program')}<span class="sub">${esc(sub)}</span></h1></header>`;
+  let h = `<main class="screen"><header class="nav"><div class="nav-row"><button class="nav-btn" data-a="back">${icon('left')}${L('Неделя', 'Week')}</button><span class="nav-right"><button class="nav-btn icon-btn" data-a="settings" aria-label="${L('Настройки', 'Settings')}">${icon('gear', 22)}</button></span></div></header><div class="title"><h1>${L('Программа', 'Program')}<span class="sub">${esc(sub)}</span></h1></div>`;
 
   if (state.pause) h += `<section class="pg-card"><div class="card plan-prop" style="cursor:default"><span class="plan-prop-eyebrow">${L('Пауза', 'Paused')}</span><b>${L(`С ${fDay(state.pause.from)} — ${PAUSE_WHY[state.pause.reason]?.[0] || ''}. Недели не собираются, выходных предложений нет.`, `Since ${fDay(state.pause.from)} — ${PAUSE_WHY[state.pause.reason]?.[1] || ''}. No new weeks, no weekend proposals.`)}</b></div><div class="stack" style="padding-top:10px"><button class="btn primary" data-a="resume">${L('Возвращаюсь', 'I’m back')}</button></div></section>`;
   // The goal and the long view
@@ -2959,11 +2963,9 @@ function renderChips() {
 
 function weekHTML() {
   const wk = view.wk, week = ensureWeek(wk), ti = todayIdx(wk), D = DAYS();
-  const sub = weekTitle(wk) + (ti >= 0 && ti <= 6 ? L(' · эта неделя', ' · this week') : ti < 0 ? (ti >= -7 ? L(' · следующая', ' · next week') : '') : '');
-  let h = `<main class="screen"><header class="nav"><div class="nav-row">
-    <span class="weeknav"><button class="nav-btn icon-btn" data-a="wk" data-d="-7" aria-label="${L('Прошлая неделя', 'Previous week')}">${icon('left')}</button><button class="nav-btn icon-btn" data-a="wk" data-d="7" ${wk >= ymd(addDays(mondayOf(new Date()), 21)) ? 'disabled ' : ''}aria-label="${L('Следующая неделя', 'Next week')}">${icon('right')}</button>${ti < 0 || ti > 6 ? `<button class="nav-btn link" data-a="wk-today">${L('Сегодня', 'Today')}</button>` : ''}</span>
-    <span class="nav-right"><button class="nav-btn" data-a="program">${L('Программа', 'Program')}</button><button class="nav-btn icon-btn" data-a="settings" aria-label="${L('Настройки', 'Settings')}">${icon('gear', 22)}</button></span></div>
-    ${window.TrainFood?.tabs('week') || ''}<h1>${L('Неделя', 'Week')}<span class="sub">${esc(sub)}</span></h1></header>`;
+  const sub = ti >= 0 && ti <= 6 ? L('Эта неделя', 'This week') : ti < 0 ? (ti >= -7 ? L('Следующая неделя', 'Next week') : L('Впереди', 'Ahead')) : L('Прошедшая неделя', 'A past week');
+  let h = `<main class="screen"><header class="nav"><div class="nav-row">${window.TrainFood?.tabs('week') || `<b class="nav-name">${L('Неделя', 'Week')}</b>`}<button class="nav-btn icon-btn" data-a="settings" aria-label="${L('Настройки', 'Settings')}">${icon('gear', 22)}</button></div></header>
+    <div class="title"><h1>${esc(weekTitleShort(wk))}</h1><div class="title-row"><span class="sub">${esc(sub)}</span><button class="nav-btn" data-a="program">${L('Программа', 'Program')}</button><span class="weeknav"><button class="nav-btn icon-btn" data-a="wk" data-d="-7" aria-label="${L('Прошлая неделя', 'Previous week')}">${icon('left')}</button><button class="nav-btn icon-btn" data-a="wk" data-d="7" ${wk >= ymd(addDays(mondayOf(new Date()), 21)) ? 'disabled ' : ''}aria-label="${L('Следующая неделя', 'Next week')}">${icon('right')}</button>${ti < 0 || ti > 6 ? `<button class="nav-btn link" data-a="wk-today">${L('Сегодня', 'Today')}</button>` : ''}</span></div></div>`;
   if (lastChange && lastChange.wk === wk) {
     h += `<section class="card change"><div class="card-head"><h3>${lastChange.info ? L('Ответ', 'Reply') : L('Что поменялось', 'What changed')}</h3>${!lastChange.info ? `<button class="nav-btn link" data-a="undo">${L('Отменить', 'Undo')}</button>` : `<button class="nav-btn link" data-a="dismiss">${L('Ок', 'OK')}</button>`}</div>
       ${lastChange.text ? `<p class="muted" style="font-size:13px">«${esc(lastChange.text)}»</p>` : ''}<ul>${lastChange.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></section>`;
@@ -3033,7 +3035,7 @@ function heroHTML(wk, week, effs, ti) {
   const s = nextUp(effs, ti);
   if (!s) {
     if (ti > 6 || !week.sessions.length) return '';
-    return `<section class="hero done-week"><div class="hero-eyebrow">${L('Неделя', 'This week')}</div><div class="hero-title">${L('Всё по плану на эту неделю позади', 'Everything planned this week is behind you')}</div><div class="hero-meta">${L('Скажи «добавь вел в вс», если хочется ещё', 'Say “add a ride on Sun” if you want more')}</div></section>`;
+    return `<section class="hero done-week"><div class="hero-title">${L('Всё по плану на эту неделю позади', 'Everything planned this week is behind you')}</div><div class="hero-meta">${L('Скажи «добавь вел в вс», если хочется ещё', 'Say “add a ride on Sun” if you want more')}</div></section>`;
   }
   const sp = KINDS[s.kind].sport, why = s.was || whyLoud(s.why) ? whyText(s.why) : '';
   const today = s.day === ti;
@@ -3041,9 +3043,9 @@ function heroHTML(wk, week, effs, ti) {
     ? `<button class="btn sm primary" data-a="mark" data-id="${s.id}" data-st="done">${L('Сделал', 'Done')}</button><button class="btn sm quiet" data-a="mark" data-id="${s.id}" data-st="skipped">${L('Пропустил', 'Skip')}</button><button class="btn sm quiet" data-a="open" data-id="${s.id}">${L('Перенести', 'Move')}</button>`
     : `<button class="btn sm quiet" data-a="open" data-id="${s.id}">${L('Перенести', 'Move')}</button><button class="btn sm quiet" data-a="mark" data-id="${s.id}" data-st="skipped">${L('Не смогу', 'Can’t make it')}</button>`;
   return `<section class="hero ${sp}">
-    <div class="hero-eyebrow num">${L('Следующая тренировка', 'Next session')} · ${esc(dayWord(wk, s.day, ti))}${s.start != null ? ' · ' + hm(s.start) : ''}</div>
+    <div class="hero-when num"><span>${esc(dayWord(wk, s.day, ti))}${s.start != null ? `, ${hm(s.start)}` : ''}</span><span>${fDur(s.min)}</span></div>
     <button class="hero-title" data-a="open" data-id="${s.id}">${esc(kName(s.kind))}</button>
-    <div class="hero-meta">${fDur(s.min)} · ${esc(sDetail(s))}</div>
+    <div class="hero-meta">${esc(sDetail(s))}</div>
     ${s.was ? `<div class="hero-why">${L('Вместо', 'Instead of')} ${esc(kName(s.was).toLowerCase())}: ${esc(why)}</div>` : why ? `<div class="hero-why">${esc(why)}</div>` : ''}
     ${s.caution ? `<div class="hero-why warn">${esc(s.caution)}</div>` : ''}
     ${s.start != null ? dayTimeline(wk, s.day, ti, [{cls: `s ${sp}`, s: s.start, min: s.min}], {id: s.id, start: s.start, min: s.min}) : ''}
@@ -3617,7 +3619,7 @@ let authMode = 'in';
 // the usual week (folded — the plan wizard writes it), your body, the assistant, invites, language.
 function settingsHTML() {
   const D = DAYS(), p = state.prefs, tin = (f, v) => `<input data-pref="${f}" type="time" value="${esc(v)}">`;
-  let h = `<main class="screen settings"><header class="nav"><div class="nav-row"><button class="nav-btn" data-a="back">${icon('left')}${L('Неделя', 'Week')}</button><span></span></div><h1>${L('Настройки', 'Settings')}</h1></header>`;
+  let h = `<main class="screen settings"><header class="nav"><div class="nav-row"><button class="nav-btn" data-a="back">${icon('left')}${L('Неделя', 'Week')}</button><span></span></div></header><div class="title"><h1>${L('Настройки', 'Settings')}</h1></div>`;
   h += acctHTML();
   h += planSettingsHTML();
 
@@ -4153,7 +4155,7 @@ document.addEventListener('pointerdown', ev => { if (ev.target.closest('.chip'))
 
 // Debug hook for local testing (busy/acts injection); harmless in production.
 // What add-ons (food.js) may use; nothing else in the app depends on them.
-window.TrainApp = {hrText, loadWellness, readyHTML, get wellness() { return state.local.wellness; }, L, esc, kName, KINDS, fDur, fHours, effective, todayStr, DAYS, render, $, cloud, toast, icon, view, ymd, parseYmd, mondayOf, addDays, SPORTS, trainingSport, actSport, lang: () => lang, get state() { return state; }};
+window.TrainApp = {hrText, sDetail, loadWellness, readyHTML, get wellness() { return state.local.wellness; }, L, esc, kName, KINDS, fDur, fHours, effective, todayStr, DAYS, render, $, cloud, toast, icon, view, ymd, parseYmd, mondayOf, addDays, SPORTS, trainingSport, actSport, lang: () => lang, get state() { return state; }};
 window.trainDebug = {setGymMin, gymMinFor, gymLenHTML, sessionSheet, readiness, readyAdvice, readyEase, readyMove, weekMoves, drillsFor, drillSheet, get state() { return state; }, strengthPlan, strengthCtx, strSheet, strSwap, applyProposal, setsHTML, chatRender, acceptPlan, pausePlan, resumePlan, tlSave, tlClamp, adoptLang, get lang() { return lang; }, varySessions, ensureWeek, place, guard, balanceLines, tripKind, run, get cloud() { return cloud; }, push, briefs, contribution, hrAuto, thrAuto, ftpAuto, effThr, effFtp, hrWords, trainStatus, breakOf, synced, openChat, chatContext, chatState: chat, fileChat, chatSheetHTML, openWizard, openOnboarding, onb, onbGo, hrTargets, hrText, wiz, rulesPlan, projectOutlook, outlookWeek, buildPlan, applyWeekPlan, makeWeekly, maybeWeekly, weeklyDue, planContext, proposalSheet, view, run, parse, onBusy, matchActs, render, persist, place, setBusy(wk, events) { state.local.busy[wk] = {at: Date.now(), events}; saveLocal(); onBusy(wk); }, setActs(list) { state.local.acts = {at: Date.now(), list, linked: true}; saveLocal(); for (const wk of Object.keys(state.weeks)) { const week = state.weeks[wk], before = snapshot(week), lines = matchActs(wk, week); if (lines.length) commit(wk, week, before, 'Garmin', lines); } render(); }};
 
 // Back from Oura's consent screen: #oura=ok or #oura=<reason>.

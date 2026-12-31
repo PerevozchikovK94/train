@@ -24,7 +24,8 @@
   const pick = list => list.map(a => ({...a, sport: sportOf(a)})).filter(a => a.sport && a.km >= 0.5 && !INDOOR.test(a.type || ''));
 
   /* ---------- state ---------- */
-  const R = {acts: null, film: null, sports: null, stage: null, t: 0, playing: false, run: 0, file: null, cancel: false, missed: 0, view: 'film', way: 'season', jersey: null};
+  const R = {acts: null, film: null, sports: null, stage: null, t: 0, playing: false, run: 0, file: null, cancel: false, missed: 0, view: 'film', style: 'quiet', way: 'quiet', jersey: null};
+  try { const s = localStorage.getItem('train.recap.style'); if (s === 'bold') R.style = R.way = s; } catch {}
   let el = null, raf = 0;
   const $r = s => el?.querySelector(s);
 
@@ -63,12 +64,12 @@
   async function start() {
     const run = ++R.run; stop(); R.film = null; R.file = null; R.stage = 'load'; paint();
     try {
-      await Promise.all([script('film/film.js?v=82', 'TrainFilm'), script('film/jersey.js?v=82', 'TrainJersey')]);
+      await Promise.all([script('film/film.js?v=83', 'TrainFilm'), script('film/jersey.js?v=83', 'TrainJersey')]);
       if (!R.acts) R.acts = await loadTracks(run);
       if (run !== R.run) return;
       const has = s => R.acts.some(a => a.sport === s);
       if (!R.sports) R.sports = has('bike') || has('run') ? ['bike', 'run'].filter(has) : ['hike'];
-      const film = window.TrainFilm.make({year: YEAR, acts: R.acts, sports: R.sports});
+      const film = window.TrainFilm.make({year: YEAR, acts: R.acts, sports: R.sports, style: R.style});
       if (!film) { R.acts = null; R.stage = 'empty'; return paint(); }
       progress(L('Рисую карту', 'Drawing the map'), 0, 1);
       await film.prepare((a, b) => run === R.run && progress(L('Рисую карту', 'Drawing the map'), a, b));
@@ -89,6 +90,8 @@
     try { R.jersey ||= await window.TrainJersey.load('film/'); if (el && R.film && R.view === 'jersey') window.TrainJersey.sheet(ctx(), R.jersey, R.film, YEAR, R.way); }
     catch (e) { console.warn('jersey', e); toast(L('Джерси не загрузилась. Проверь сеть и попробуй ещё раз.', 'The jersey didn’t load. Check the connection and try again.')); }
   }
+  // Two styles of one film: only the drawing changes, so it goes on from the same second.
+  function style(k) { if (!R.film || R.stage !== 'ready' || k === R.style || !window.TrainFilm.STYLES[k]) return; R.style = R.way = k; R.file = null; R.film.setStyle(k); try { localStorage.setItem('train.recap.style', k); } catch {} buttons(); if (!R.playing) show(); $r(`[data-a=recap-style][data-w=${k}]`)?.focus(); }
   function view(v) { if (!R.film || R.stage !== 'ready' || v === R.view) return; stop(); R.view = v; paint(); show(); if (v === 'film' && R.t < R.film.dur - 0.05) play(); }
 
   /* ---------- the video file ---------- */
@@ -109,7 +112,7 @@
         if (i % 6 === 0 || enc.encodeQueueSize > 6) { tick(i / n); do await new Promise(r => setTimeout(r, 0)); while (enc.encodeQueueSize > 6 && !bad); }
       }
       await enc.flush(); if (bad) throw bad; mux.finalize();
-      return new File([mux.target.buffer], `my-${YEAR}.mp4`, {type: 'video/mp4'});
+      return new File([mux.target.buffer], `my-${YEAR}-${R.style}.mp4`, {type: 'video/mp4'});
     } finally { if (enc.state !== 'closed') enc.close(); }
   }
   async function record(tick) { // older browsers: the canvas is filmed while it plays, in real time
@@ -119,7 +122,7 @@
     const ended = new Promise(r => { rec.onstop = r; }); rec.start(1000); const t0 = performance.now(); let t = 0;
     while (t < R.film.dur && !R.cancel) { t = (performance.now() - t0) / 1000; R.film.draw(g, t); tick(t / R.film.dur); await new Promise(r => requestAnimationFrame(r)); }
     rec.stop(); await ended; if (R.cancel) throw new Error('cancelled');
-    const ext = type.startsWith('video/mp4') ? 'mp4' : 'webm'; return new File(parts, `my-${YEAR}.${ext}`, {type: type.split(';')[0]});
+    const ext = type.startsWith('video/mp4') ? 'mp4' : 'webm'; return new File(parts, `my-${YEAR}-${R.style}.${ext}`, {type: type.split(';')[0]});
   }
   async function makeVideo() {
     if (!R.film || R.stage === 'making') return; stop(); R.cancel = false; R.stage = 'making'; buttons();
@@ -136,19 +139,21 @@
     const a = document.createElement('a'), u = URL.createObjectURL(file); a.href = u; a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60e3);
   }
   const png = name => $r('canvas').toBlob(b => b && give(new File([b], name, {type: 'image/png'})), 'image/png');
-  function poster() { if (!R.film) return; stop(); R.t = R.film.dur; show(); buttons(); png(`my-${YEAR}.png`); }
+  function poster() { if (!R.film) return; stop(); R.t = R.film.dur; show(); buttons(); png(`my-${YEAR}-${R.style}.png`); }
 
   /* ---------- the screen ---------- */
   const ICON = {x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>', pause: '<path d="M8 5v14"/><path d="M16 5v14"/>'};
   const ico = (n, s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
   function progress(label, a, b) { const p = $r('.recap-prog'); if (!p) return; p.hidden = false; p.querySelector('span').textContent = `${label} · ${b === 100 ? a + '%' : `${a} / ${b}`}`; p.querySelector('i').style.width = `${b ? a / b * 100 : 0}%`; }
+  // two colours side by side, then the name
+  const swatch = c => `<i style="background:linear-gradient(90deg,${c.map((d, i) => `${d} ${i * 100 / c.length}% ${(i + 1) * 100 / c.length}%`).join(',')})"></i>`;
   const ERR = {key_rejected: ['Garmin не принял ключ. Обнови его в настройках.', 'Garmin rejected the key. Renew it in Settings.'], offline: ['Нет сети.', 'No connection.']};
   function paint() {
     if (!el) return;
     const s = R.stage, hikes = R.acts?.some(a => a.sport === 'hike') && R.acts.some(a => a.sport !== 'hike'), NAMES = {bike: L('Вело', 'Rides'), run: L('Бег', 'Runs'), hike: L('Походы', 'Hikes')};
     el.innerHTML = `<div class="recap-top">${s === 'ready' ? `<div class="recap-view" role="group" aria-label="${L('Что показать', 'What to show')}">${[['film', L('Видео', 'Video')], ['jersey', L('Джерси', 'Jersey')]].map(([v, n]) => `<button data-a="recap-view" data-v="${v}" aria-pressed="${R.view === v}">${n}</button>`).join('')}</div>` : `<b>${L(`Твой ${YEAR}`, `Your ${YEAR}`)}</b>`}<button class="nav-btn icon-btn" data-a="recap-close" aria-label="${L('Закрыть', 'Close')}">${ico('x')}</button></div>
       <div class="recap-stage"><canvas width="1080" height="1920" ${s === 'ready' ? '' : 'hidden'} data-a="recap-play" aria-label="${R.view === 'jersey' ? L('Дизайн веломайки из твоих тренировок', 'Jersey design made from your training') : L('Фильм о тренировках за год', 'Film of the year’s training')}"></canvas>
-        ${s === 'load' ? `<div class="recap-ph" aria-hidden="true"><b>${YEAR}</b></div>` : ''}${s === 'empty' ? `<p class="hint">${L(`За ${YEAR} нет поездок и пробежек с GPS.`, `No rides or runs with GPS in ${YEAR}.`)}</p>` : s === 'error' ? `<div class="stack"><p class="hint">${L(...(ERR[R.error] || ['Garmin не ответил. Уже загруженное сохранено.', 'Garmin didn’t answer. What has loaded is kept.']))}</p><button class="btn quiet" data-a="recap-retry">${L('Попробовать ещё раз', 'Try again')}</button></div>` : ''}</div>
+        ${s === 'load' ? `<div class="recap-ph ${R.style}" aria-hidden="true"><b>${YEAR}</b></div>` : ''}${s === 'empty' ? `<p class="hint">${L(`За ${YEAR} нет поездок и пробежек с GPS.`, `No rides or runs with GPS in ${YEAR}.`)}</p>` : s === 'error' ? `<div class="stack"><p class="hint">${L(...(ERR[R.error] || ['Garmin не ответил. Уже загруженное сохранено.', 'Garmin didn’t answer. What has loaded is kept.']))}</p><button class="btn quiet" data-a="recap-retry">${L('Попробовать ещё раз', 'Try again')}</button></div>` : ''}</div>
       <div class="recap-prog" ${s === 'load' ? '' : 'hidden'} role="status"><span>${L('Загружаю год', 'Loading the year')}</span><div><i></i></div></div>
       <div class="recap-ctl" ${s === 'ready' ? '' : 'hidden'}></div>
       ${s === 'ready' && hikes ? `<div class="chips-row recap-sports">${['bike', 'run', 'hike'].filter(x => R.acts.some(a => a.sport === x)).map(x => `<button class="chip" data-a="recap-sport" data-s="${x}" aria-pressed="${R.sports.includes(x)}">${NAMES[x]}</button>`).join('')}</div>` : ''}
@@ -156,9 +161,10 @@
     buttons();
   }
   function buttons() {
-    const c = $r('.recap-ctl'); if (!c) return; const making = R.stage === 'making'; $r('.recap-prog').hidden = R.stage !== 'load' && !making; c.hidden = !(R.stage === 'ready' || making);
-    if (R.view === 'jersey' && !making) { const W = window.TrainJersey.WAYS; c.innerHTML = `<div class="recap-ways" role="group" aria-label="${L('Расцветка', 'Colourway')}">${Object.entries(W).map(([k, w]) => `<button data-a="recap-way" data-w="${k}" aria-pressed="${R.way === k}"><i style="background:linear-gradient(90deg,${w.dots.map((d, i) => `${d} ${i * 34}% ${(i + 1) * 34}%`).join(',')})"></i>${w.name}</button>`).join('')}</div><button class="btn primary" data-a="recap-jersey">${L('Сохранить джерси', 'Save the jersey')}</button>`; return; }
-    c.innerHTML = making ? `<button class="btn quiet" data-a="recap-cancel">${L('Отмена', 'Cancel')}</button>` : `<div class="recap-bar"><button class="nav-btn icon-btn" data-a="recap-play" aria-label="${R.playing ? L('Пауза', 'Pause') : L('Смотреть', 'Play')}">${ico(R.playing ? 'pause' : 'play')}</button><input class="recap-seek" type="range" min="0" max="1000" value="${R.film ? R.t / R.film.dur * 1000 : 0}" aria-label="${L('Перемотка', 'Seek')}"></div>
+    const c = $r('.recap-ctl'); if (!c) return; const making = R.stage === 'making'; $r('.recap-prog').hidden = R.stage !== 'load' && !making; c.hidden = !(R.stage === 'ready' || making); if (c.hidden) return; // before that film.js may not be here yet
+    if (R.view === 'jersey' && !making) { const {WAYS: W, wayOf} = window.TrainJersey; c.innerHTML = `<div class="recap-ways" role="group" aria-label="${L('Расцветка', 'Colourway')}">${Object.entries(W).map(([k, w]) => `<button data-a="recap-way" data-w="${k}" aria-pressed="${R.way === k}">${swatch(wayOf(k).dots)}${w.name}</button>`).join('')}</div><button class="btn primary" data-a="recap-jersey">${L('Сохранить джерси', 'Save the jersey')}</button>`; return; }
+    c.innerHTML = making ? `<button class="btn quiet" data-a="recap-cancel">${L('Отмена', 'Cancel')}</button>` : `<div class="recap-ways" role="group" aria-label="${L('Стиль', 'Style')}">${[['quiet', L('Спокойный', 'Quiet')], ['bold', L('Яркий', 'Bold')]].map(([k, n]) => `<button data-a="recap-style" data-w="${k}" aria-pressed="${R.style === k}">${swatch(window.TrainFilm.STYLES[k].looks.map(l => l.g))}${n}</button>`).join('')}</div>
+      <div class="recap-bar"><button class="nav-btn icon-btn" data-a="recap-play" aria-label="${R.playing ? L('Пауза', 'Pause') : L('Смотреть', 'Play')}">${ico(R.playing ? 'pause' : 'play')}</button><input class="recap-seek" type="range" min="0" max="1000" value="${R.film ? R.t / R.film.dur * 1000 : 0}" aria-label="${L('Перемотка', 'Seek')}"></div>
       <div class="recap-save"><button class="btn primary" data-a="${R.file ? 'recap-give' : 'recap-video'}">${R.file ? L('Сохранить видео', 'Save the video') : L('Сделать видео', 'Make the video')}</button><button class="btn quiet" data-a="recap-poster">${L('Постер', 'Poster')}</button></div>`;
   }
   function openRecap() {
@@ -171,7 +177,7 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && el) close(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' && R.playing) { stop(); buttons(); } });
 
-  const card = () => !on() ? '' : `<button class="card recap-card" data-a="recap-open"><svg viewBox="0 0 84 104" aria-hidden="true"><path fill="#5A35C8" d="M0 0h84v104H0z"/><path fill="none" stroke="#F6F3FF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M14 46c10-4 8-19 20-20s13 10 23 4 6-13 14-16"/><path fill="none" stroke="#D9F05A" stroke-width="2.6" stroke-linecap="round" d="M30 50c7-2 9-6 16-6"/><path fill="#D3DE5A" d="M0 78l9-3 8-13 7 7 6-4 11 13h9l10-20 8 9 5-3 11 15v25H0z"/></svg><span><b>${L(`Твой ${YEAR}`, `Your ${YEAR}`)}</b><span class="muted">${L('Видео со всеми поездками и пробежками и джерси с твоим рельефом.', 'A video of every ride and run, and a jersey with your own altitude on it.')}</span></span><span class="nudge-go">›</span></button>`;
+  const card = () => !on() ? '' : `<button class="card recap-card" data-a="recap-open"><svg viewBox="0 0 84 104" aria-hidden="true"><path fill="#636A5B" d="M0 0h84v104H0z"/><path fill="none" stroke="#F5F5EC" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M14 46c10-4 8-19 20-20s13 10 23 4 6-13 14-16"/><path fill="none" stroke="#F6BC94" stroke-width="2.6" stroke-linecap="round" d="M30 50c7-2 9-6 16-6"/><path fill="#D7D7CB" d="M0 78l9-3 8-13 7 7 6-4 11 13h9l10-20 8 9 5-3 11 15v25H0z"/></svg><span><b>${L(`Твой ${YEAR}`, `Your ${YEAR}`)}</b><span class="muted">${L('Видео со всеми поездками и пробежками и джерси с твоим рельефом.', 'A video of every ride and run, and a jersey with your own altitude on it.')}</span></span><span class="nudge-go">›</span></button>`;
   // On «Сегодня» from 20 December to the end of January, until the film has been opened once.
   const todayCard = () => { const d = new Date(), season = d.getMonth() === 0 || d.getMonth() === 11 && d.getDate() >= 20; let seen = null; try { seen = localStorage.getItem('train.recap.seen'); } catch {} return season && seen !== String(YEAR) ? card() : ''; };
   function click(a, b) {
@@ -184,6 +190,7 @@
     if (a === 'recap-give') { if (R.file) give(R.file); return true; }
     if (a === 'recap-poster') { poster(); return true; }
     if (a === 'recap-view') { view(b.dataset.v); return true; }
+    if (a === 'recap-style') { style(b.dataset.w); return true; }
     if (a === 'recap-way') { R.way = b.dataset.w; buttons(); show(); return true; }
     if (a === 'recap-jersey') { showJersey().then(() => png(`my-${YEAR}-jersey-${R.way}.png`)); return true; }
     if (a === 'recap-sport') { const s = b.dataset.s, n = R.sports.includes(s) ? R.sports.filter(x => x !== s) : [...R.sports, s]; if (n.length) { R.sports = n; start(); } return true; }

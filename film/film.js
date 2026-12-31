@@ -1,7 +1,8 @@
 // film.js — draws the year film: two fields of colour, and the seam between them is the altitude you rode. Above it the map
-// is a one-colour relief that every ride and run is drawn on; each month brings its own pair of colours, trips swap the pair.
+// is a one-colour relief that every ride and run is drawn on; each season has its own pair of colours. Two styles.
 // Pure drawing on a canvas, no app state: recap.js loads the tracks, plays the film and saves it.
 //   const film = TrainFilm.make({year, acts}); await film.prepare(onProgress); film.draw(ctx, t) for t in 0…film.dur.
+//   film.setStyle('quiet' | 'bold') at any time: the timing and the map data stay, only the drawing changes.
 // acts: [{id, sport: run|bike|hike, start 'YYYY-MM-DD …', km, elev, place, line (encoded polyline), ele [m]}].
 // film.stripes and film.routes are the same year as a print: recap.js puts them on a jersey (jersey.js).
 // Map: water and town names from OpenFreeMap vector tiles (© OpenMapTiles, © OpenStreetMap), relief computed here
@@ -9,25 +10,43 @@
 (() => {
   const W = 1080, H = 1920, FPS = 30, M = 56;
   const VERB = {bike: 'Ride', run: 'Run', hike: 'Hike'}, SPORTS = ['bike', 'run', 'hike'];
-  // One pair a month: g the ground under the map with i the ride line and r the run line on it, b the block below with t
-  // its text; q is the run line when a trip swaps the pair. Winter navy to summer orange to December black.
-  const LOOKS = [
-    ['#1D2A45', '#F1F2EE', '#DDF45B', '#B7C6D2', '#16213A', '#2B49D8'],
-    ['#4F5F7E', '#F1F2EE', '#DDF45B', '#141C30', '#DCE3EC', '#FF8A5C'],
-    ['#1F4BE0', '#FFFFFF', '#DDF45B', '#CBD4DC', '#10256B', '#E2451F'],
-    ['#71876A', '#F7F8F1', '#1A2818', '#2B3B29', '#DDE6D3', '#E9F27A'],
-    ['#3B5136', '#F1F2EA', '#F4A9D2', '#C9BADD', '#2B1F45', '#4A2FD0'],
-    ['#5A35C8', '#F6F3FF', '#D9F05A', '#D3DE5A', '#2A1766', '#5A35C8'],
-    ['#DAD9D2', '#1A1C20', '#E4431B', '#F25A2B', '#2A0C03', '#FFFFFF'],
-    ['#E4502A', '#FFF8F2', '#3A0E04', '#E3E3DB', '#3A1208', '#E4502A'],
-    ['#97382A', '#FBEDE8', '#FFC857', '#E6BDB6', '#5A1A12', '#B32A1B'],
-    ['#561D2A', '#F6E9E8', '#FF9E8C', '#8FA0B5', '#1F0E16', '#7A1730'],
-    ['#847091', '#FBF7FC', '#2A1D33', '#2A1D33', '#E4D8EA', '#F0B45C'],
-    ['#16181C', '#F1F2F0', '#FF6A3A', '#C4C7C9', '#16181C', '#D23F12'],
-  ].map(([g, i, r, b, t, q]) => pair({g, i, r, b, t, q}));
+  // Two styles of the same film, the person picks one (film.setStyle). In both the colours change with the season only.
+  // A pair: g the ground under the map with i the ride line and r the run line on it, b the block below with t its text;
+  // in the bold style e adds stripes along the seam. tones: the twelve months side by side (the last picture, the jersey).
+  // quiet: a shaded relief in neutrals, clay for the runs only, the date as the headline, one straight edge as the change.
+  // bold: one strong colour against a neutral block, heights as flat layers of cut paper, the distance as the headline, the
+  // change in six columns.
+  const STYLES = {
+    quiet: {
+      looks: [
+        ['#3C454E', '#F0F1ED', '#EFA27C', '#C6CACA', '#20272E'],
+        ['#636A5B', '#F5F5EC', '#F6BC94', '#D7D7CB', '#2A2F24'],
+        ['#D2CFC5', '#24251F', '#A5401F', '#6A665C', '#F6F4EC'],
+        ['#5E534A', '#F4EFE7', '#F0AE82', '#C2B8AC', '#2B241E'],
+      ],
+      tones: ['#8D969D', '#6A747D', '#5C6457', '#757C6A', '#969A86', '#BDBAAC', '#D9D6CC', '#C0B7A7', '#9A8B7B', '#766A5E', '#544B45', '#2A2F35'],
+      flat: false, columns: 0, change: 0.55, line: {live: 9, thin: 2.8, thick: 4.6, alpha: 0.5}, amp: 110,
+      jersey: {paper: '#DCDDDB', text: '#1B1C1E', base: '#2A2F35', line: '#F0F1ED', run: '#EFA27C', trim: '#C6CACA', dots: ['#6A747D', '#969A86', '#D9D6CC']},
+    },
+    bold: {
+      looks: [
+        ['#2741B8', '#F3F2EE', '#FFA3B8', '#DCD9D0', '#141B33', ['#8298E0', '#FFA3B8']],
+        ['#93A87C', '#12150E', '#6E1733', '#1C2017', '#EEF0E6', ['#C9D3B9', '#4E633F']],
+        ['#DE5128', '#1A0D08', '#FFFFFF', '#F0ECE2', '#24130C', ['#A2361A', '#F0A58C']],
+        ['#5C1F3B', '#F7EEE7', '#FF9466', '#BDB6AC', '#230F19', ['#9A5C74', '#FF9466']],
+      ],
+      tones: ['#2741B8', '#8298E0', '#C9D3B9', '#93A87C', '#4E633F', '#F0A58C', '#DE5128', '#A2361A', '#D8CFC4', '#9A5C74', '#5C1F3B', '#16214D'],
+      flat: true, columns: 6, change: 0.8, line: {live: 13, thin: 3.4, thick: 6, alpha: 0.62}, amp: 150,
+      jersey: {paper: '#DCD9D0', text: '#141B33', base: '#16214D', line: '#F3F2EE', run: '#FFA3B8', trim: '#DE5128', dots: ['#2741B8', '#93A87C', '#DE5128']},
+    },
+  };
+  for (const s of Object.values(STYLES)) s.looks = s.looks.map(([g, i, r, b, t, e = []]) => pair({g, i, r, b, t, e}));
+  const SEASON = [0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 0];
   // d: the shadow colour. Shadows on the relief go to a deep tone of the ground, never to grey — a duotone, not a hillshade.
-  function pair(c) { const v = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16)), g = v(c.g), i = v(c.i), light = (g[0] * 0.3 + g[1] * 0.59 + g[2] * 0.11) > 140; return {...c, d: `rgb(${g.map((x, k) => Math.round(light ? x * 0.45 + i[k] * 0.55 : x * 0.4)).join()})`, veil: `rgba(${g.join()},`}; }
-  const away = c => pair({g: c.b, i: c.t, r: c.q, b: c.g, t: c.i, q: c.r});
+  // lit: light lines on a dark ground, so the flat layers go darker with height; under dark lines they go lighter.
+  function pair(c) { const v = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16)), g = v(c.g), i = v(c.i), light = (g[0] * 0.3 + g[1] * 0.59 + g[2] * 0.11) > 140; return {...c, d: `rgb(${g.map((x, k) => Math.round(light ? x * 0.45 + i[k] * 0.55 : x * 0.4)).join()})`, lit: (i[0] * 0.3 + i[1] * 0.59 + i[2] * 0.11) > 140, veil: `rgba(${g.join()},`}; }
+  const lum = h => { const [r, g, b] = [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const wordsOn = h => lum(h) > 0.2 ? '#1E2124' : '#F2F2EE';
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const FAM = '"Instrument Sans", -apple-system, "Helvetica Neue", Arial, sans-serif';
   const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), mix = (a, b, u) => a + (b - a) * u;
@@ -120,7 +139,8 @@
   /* ---------- the film ---------- */
   // The map runs to the foot of the seam; the live track stays inside VIEW, above the highest summit and off the edges.
   const BASE = 1500, PEAK = 440, MAP = {x: 0, y: 0, w: W, h: BASE}, FULL = {x: 0, y: 0, w: W, h: H}, VIEW = {x: 84, y: 230, w: 912, h: 810};
-  function make({year, acts, sports = null}) {
+  function make({year, acts, sports = null, style = 'quiet'}) {
+    let ST = STYLES[style] || STYLES.quiet; const lookOf = mon => ST.looks[SEASON[mon]];
     let A = acts.filter(a => a.line && (!sports || sports.includes(a.sport)) && VERB[a.sport]).map(a => ({...a, pts: decode(a.line)})).filter(a => a.pts.length > 1 && a.km >= 0.5);
     A.sort((a, b) => a.start < b.start ? -1 : 1);
     if (!A.length) return null;
@@ -165,11 +185,12 @@
     }
     const END = t, E1 = 2.3, E2 = 1.7, HOLD = 3.8, dur = END + E1 + E2 + HOLD;
 
-    // Every change of colour or place is one movement: the new picture comes in from the right behind a straight edge.
-    const WIPE = 0.55, looks = [{t: -9, sh: S[A[0].sheet], c: A[0].sheet ? away(LOOKS[A[0].mon]) : LOOKS[A[0].mon]}];
+    // Every change of colour or place is one movement: the new picture comes in from the right behind a straight edge, or in
+    // columns that rise one after another. s: the season, its colours are looked up when drawn.
+    const looks = [{t: -9, sh: S[A[0].sheet], s: SEASON[A[0].mon]}];
     for (const [n, sc] of scenes.entries()) for (let k = sc.from; k <= sc.to; k++) {
-      if (!k || (k > sc.from && A[k].mon === A[k - 1].mon)) continue;
-      const c = LOOKS[A[k].mon]; looks.push({t: k > sc.from ? A[k].t0 - 0.12 : sc.trip ? sc.t0 : sc.t0 - (scenes[n - 1]?.out || 0), sh: sc.sh, c: sc.trip ? away(c) : c, k});
+      const s = SEASON[A[k].mon]; if (!k || (k > sc.from && s === looks.at(-1).s)) continue;
+      looks.push({t: k > sc.from ? A[k].t0 - 0.12 : sc.trip ? sc.t0 : sc.t0 - (scenes[n - 1]?.out || 0), sh: sc.sh, s, k});
     }
 
     // the seam: every session's altitude one after another, on one kilometre axis
@@ -190,7 +211,7 @@
     const rise = e => Math.pow(clamp((e - lo) / (hi - lo)), 0.6);
 
     /* ---------- final layout ---------- */
-    const home = S[0], homeBB = union(home.list), last = LOOKS[A.at(-1).mon];
+    const home = S[0], homeBB = union(home.list), last = A.at(-1).mon;
     const trips = S.filter(s => s.id > 0).sort((a, b) => a.list[0].start < b.list[0].start ? -1 : 1), tripNames = [...new Set(trips.map(s => s.place).filter(Boolean))];
     const camEnd = fit(homeBB, {x: 70, y: 640, w: 940, h: 980}, 14, FULL), camFinal = fit(homeBB, {x: 70, y: 520, w: 940, h: 440}, 14, FULL);
     const lerpCam = (a, b, u) => { const s = Math.exp(mix(Math.log(a[2]), Math.log(b[2]), u)), w = Math.abs(a[2] - b[2]) < 1e-13 ? u : (s - a[2]) / (b[2] - a[2]); return [mix(a[0], b[0], w), mix(a[1], b[1], w), s]; };
@@ -244,7 +265,8 @@
       }
     }
     // A tile is a grey picture of the relief: 128 leaves the ground's colour alone, darker and lighter shade it ('hard-light').
-    const WATER = 96;
+    // In the bold style the grey is flat layers instead: 128 at the sea, a step darker at every height in STEPS.
+    const WATER = 96, STEPS = [40, 140, 300, 560, 950, 1500, 2200], STEP = 13;
     function tile(z, x, y) {
       const key = `${z}/${x}/${y}`; let c = drawn.get(key);
       if (c) { drawn.delete(key); drawn.set(key, c); return c; }
@@ -257,26 +279,31 @@
           return nb[k] ? nb[k][(j - dy * 256) * 256 + i - dx * 256] : e0[clamp(j, 0, 255) * 256 + clamp(i, 0, 255)];
         };
         // cubic B-spline up to twice the tile's half: smooth contours from a coarse grid
-        const P = 3, n = 128 + 2 * P, m = TS + 2, ox = (x & 1) * 128, oy = (y & 1) * 128, a = new Float32Array(n * n), b = new Float32Array(m * n), E = new Float32Array(m * m);
+        const P = ST.flat ? 6 : 3, n = 128 + 2 * P, m = TS + 2, ox = (x & 1) * 128, oy = (y & 1) * 128, a = new Float32Array(n * n), b = new Float32Array(m * n), E = new Float32Array(m * m);
         for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) a[j * n + i] = at(i - P + ox, j - P + oy);
+        if (ST.flat) for (const st of [1, n]) for (let r = 0; r < 2; r++) { const s = a.slice(); for (let q = 2 * st; q < n * n - 2 * st; q++) a[q] = (s[q - 2 * st] + 4 * s[q - st] + 6 * s[q] + 4 * s[q + st] + s[q + 2 * st]) / 16; } // rounder shapes for the flat layers
         const T = Array.from({length: m}, (_, i) => { const u = (i - 0.5) / 4 - 0.5 + P, i0 = Math.floor(u), f = u - i0; return [i0 - 1, (1 - f) ** 3 / 6, (3 * f ** 3 - 6 * f * f + 4) / 6, (-3 * f ** 3 + 3 * f * f + 3 * f + 1) / 6, f ** 3 / 6]; });
         for (let j = 0; j < n; j++) for (let i = 0; i < m; i++) { const [k, w0, w1, w2, w3] = T[i], q = j * n + k; b[j * m + i] = a[q] * w0 + a[q + 1] * w1 + a[q + 2] * w2 + a[q + 3] * w3; }
         for (let j = 0; j < m; j++) { const [k, w0, w1, w2, w3] = T[j]; for (let i = 0; i < m; i++) { const q = k * m + i; E[j * m + i] = b[q] * w0 + b[q + m] * w1 + b[q + 2 * m] * w2 + b[q + 3 * m] * w3; } }
         const im = g.createImageData(TS, TS), d = im.data, px = EARTH * Math.cos(latOf((y + 0.5) / 2 ** z) * RAD) / 2 ** z / TS, ex = 1.7 * 1.3 ** (12 - z) / px;
-        for (let j = 0; j < TS; j++) for (let i = 0; i < TS; i++) { // lit from the north-west; steeper on far views, or mountains would vanish
+        if (ST.flat) for (let j = 0; j < TS; j++) for (let i = 0; i < TS; i++) { // an edge is one pixel wide on any slope, and never thinner than the noise in the data
+          const q = (j + 1) * m + i + 1, h = E[q], w = Math.max(1.5, Math.hypot(E[q + 1] - E[q - 1], E[q + m] - E[q - m]) / 2), o = (j * TS + i) * 4; let v = 128;
+          for (const s of STEPS) { if (h < s - w) break; v -= STEP * clamp((h - s) / w + 0.5); }
+          d[o] = d[o + 1] = d[o + 2] = v; d[o + 3] = 255;
+        } else for (let j = 0; j < TS; j++) for (let i = 0; i < TS; i++) { // lit from the north-west; steeper on far views, or mountains would vanish
           const q = (j + 1) * m + i + 1, gx = (E[q + 1] - E[q - 1]) / 2 * ex, gy = (E[q + m] - E[q - m]) / 2 * ex, l = (0.6 * gx + 0.6 * gy + 0.53) / Math.sqrt(gx * gx + gy * gy + 1), o = (j * TS + i) * 4;
           d[o] = d[o + 1] = d[o + 2] = clamp(128 + (l - 0.53) * (l > 0.53 ? 120 : 175) + clamp(E[q] / 2600) * 16, 14, 232); d[o + 3] = 255;
         }
         g.putImageData(im, 0, 0);
       }
       const v = vec.get(`${z - 1}/${x >> 1}/${y >> 1}`);
-      if (v) { g.setTransform(1, 0, 0, 1, -(x & 1) * TS, -(y & 1) * TS); const k = TS * 2; g.beginPath(); for (const rings of v.water) for (const r of rings) { for (let i = 0; i < r.length; i += 2) i ? g.lineTo(r[i] * k, r[i + 1] * k) : g.moveTo(r[0] * k, r[1] * k); g.closePath(); } g.fillStyle = `rgb(${WATER},${WATER},${WATER})`; g.fill('evenodd'); g.setTransform(1, 0, 0, 1, 0, 0); }
+      if (v) { g.setTransform(1, 0, 0, 1, -(x & 1) * TS, -(y & 1) * TS); const k = TS * 2; g.beginPath(); for (const rings of v.water) for (const r of rings) { for (let i = 0; i < r.length; i += 2) i ? g.lineTo(r[i] * k, r[i + 1] * k) : g.moveTo(r[0] * k, r[1] * k); g.closePath(); } const c = ST.flat ? 148 : WATER; g.fillStyle = `rgb(${c},${c},${c})`; g.fill('evenodd'); g.setTransform(1, 0, 0, 1, 0, 0); }
       drawn.set(key, c); if (drawn.size > 56) { const k = drawn.keys().next().value, o = drawn.get(k); o.width = o.height = 0; drawn.delete(k); }
       return c;
     }
 
     /* ---------- drawing ---------- */
-    const font = (g, px) => { g.font = `500 ${px}px ${FAM}`; if ('letterSpacing' in g) g.letterSpacing = `${(px > 60 ? -0.03 : -0.01) * px}px`; };
+    const font = (g, px) => { g.font = `500 ${px}px ${FAM}`; if ('letterSpacing' in g) g.letterSpacing = `${(px > 200 ? -0.015 : px > 60 ? -0.03 : -0.01) * px}px`; };
     function text(g, s, x, y, px, c, {al = 'left', a = 1, max = 0} = {}) { font(g, px); g.textAlign = al; g.textBaseline = 'alphabetic'; g.fillStyle = c; const was = g.globalAlpha; g.globalAlpha = was * a; if (max && g.measureText(s).width > max) { while (s.length > 3 && g.measureText(s + '…').width > max) s = s.slice(0, -1); s = s.trim() + '…'; } g.fillText(s, x, y); g.globalAlpha = was; return g.measureText(s).width; }
     const paths = new Map(), U = 2 ** 22; // Path2D in units of world/2^22 from the sheet's corner, so float32 keeps metres
     function pathOf(a) { let p = paths.get(a.id); if (p) return p; const o = S[a.sheet].list[0].bb; p = new Path2D(); for (const r of a.runs) r.w.forEach((q, i) => p[i ? 'lineTo' : 'moveTo']((q[0] - o[0]) * U, (q[1] - o[1]) * U)); paths.set(a.id, p); return p; }
@@ -293,19 +320,20 @@
       return head;
     }
     let relief = null, reliefKey = '';
-    function reliefOf(cam, R) { // the grey relief for one camera, kept for the second half of a wipe
-      const key = cam.join() + R.h; if (relief && reliefKey === key) return relief; reliefKey = key;
+    function reliefOf(cam, R, flip) { // the grey relief for one camera, kept for the second half of a change; flip: a negative
+      const key = cam.join() + R.h + flip; if (relief && reliefKey === key) return relief; reliefKey = key;
       relief ??= canvas(W, H); const g = relief.getContext('2d'), {z, fade} = levelOf(cam[2]);
       g.globalAlpha = 1; g.fillStyle = 'rgb(128,128,128)'; g.fillRect(0, 0, W, R.h);
       const put = (zz, al) => { g.globalAlpha = al; const n = 2 ** zz, k = 1 / n / cam[2]; for (const [, x, y] of cover(cam, R, zz)) g.drawImage(tile(zz, x, y), (x / n - cam[0]) / cam[2] + R.w / 2, (y / n - cam[1]) / cam[2] + R.h / 2, k + 0.6, k + 0.6); g.globalAlpha = 1; };
       if (fade > 0) put(z - 1, 1); if (fade < 1) put(z, 1 - fade);
+      if (flip) { g.globalCompositeOperation = 'difference'; g.fillStyle = '#fff'; g.fillRect(0, 0, W, R.h); g.globalCompositeOperation = 'source-over'; }
       return relief;
     }
     const inkOf = (c, sport) => sport === 'run' ? c.r : c.i;
     // The map in one colour: relief, town names, every track so far, the live one.
     function map(g, sh, cam, tl, R, c, {live = true, step = 1 / 8, names = 1, limit = 5, top = VIEW.y - 20} = {}) {
       const X = x => (x - cam[0]) / cam[2] + R.w / 2, Y = y => (y - cam[1]) / cam[2] + R.h / 2;
-      g.fillStyle = c.g; g.fillRect(0, 0, W, R.h); g.globalCompositeOperation = 'hard-light'; g.drawImage(reliefOf(cam, R), 0, 0, W, R.h, 0, 0, W, R.h); g.globalCompositeOperation = 'lighten'; g.fillStyle = c.d; g.fillRect(0, 0, W, R.h); g.globalCompositeOperation = 'source-over';
+      g.fillStyle = c.g; g.fillRect(0, 0, W, R.h); g.globalCompositeOperation = 'hard-light'; g.drawImage(reliefOf(cam, R, ST.flat && !c.lit), 0, 0, W, R.h, 0, 0, W, R.h); if (!ST.flat) { g.globalCompositeOperation = 'lighten'; g.fillStyle = c.d; g.fillRect(0, 0, W, R.h); } g.globalCompositeOperation = 'source-over';
       { const s = g.createLinearGradient(0, 0, 0, 300); s.addColorStop(0, c.veil + '.75)'); s.addColorStop(0.5, c.veil + '.6)'); s.addColorStop(1, c.veil + '0)'); g.fillStyle = s; g.fillRect(0, 0, W, 300); } // calm behind the year and the kilometres
       if (names > 0) {
         const busy = []; font(g, 28); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; let shown = 0;
@@ -320,32 +348,38 @@
       }
       // half-strength lines: every pass over the same road brings it closer to the full colour
       g.lineJoin = g.lineCap = 'round';
-      const o = sh.list[0].bb, k = 1 / U / cam[2], base = clamp(mix(2.8, 4.6, (Math.log2(1 / cam[2]) - 16) / 4), 2.8, 4.6);
+      const {live: fat, thin, thick, alpha} = ST.line, o = sh.list[0].bb, k = 1 / U / cam[2], base = clamp(mix(thin, thick, (Math.log2(1 / cam[2]) - 16) / 4), thin, thick);
       for (const a of sh.list) {
         if (a.l1 > tl && live) break;
-        const f = live ? clamp((tl - a.l1) / 0.6) : 1; g.save(); g.translate(X(o[0]), Y(o[1])); g.scale(k, k); g.lineWidth = mix(9, base, out3(f)) / k; g.globalAlpha = mix(1, 0.5, f); g.strokeStyle = inkOf(c, a.sport); g.stroke(pathOf(a)); g.restore();
+        const f = live ? clamp((tl - a.l1) / 0.6) : 1; g.save(); g.translate(X(o[0]), Y(o[1])); g.scale(k, k); g.lineWidth = mix(fat, base, out3(f)) / k; g.globalAlpha = mix(1, alpha, f); g.strokeStyle = inkOf(c, a.sport); g.stroke(pathOf(a)); g.restore();
       }
       const cur = live && sh.list.find(a => tl >= a.l0 && tl < a.l1);
-      if (cur) { const h = partial(g, cur, prog(cur)((tl - cur.l0) / (cur.dur * 0.94)), X, Y); g.strokeStyle = g.fillStyle = inkOf(c, cur.sport); g.lineWidth = 9; g.stroke(); if (h) { g.beginPath(); g.arc(h[0], h[1], 14, 0, 7); g.fill(); } }
+      if (cur) { const h = partial(g, cur, prog(cur)((tl - cur.l0) / (cur.dur * 0.94)), X, Y); g.strokeStyle = g.fillStyle = inkOf(c, cur.sport); g.lineWidth = fat; g.stroke(); if (h) { g.beginPath(); g.arc(h[0], h[1], fat * 1.55, 0, 7); g.fill(); } }
     }
     // The block below and its edge, the altitude: slides left as it is ridden.
     function seam(g, tt, c, dy = 0) {
       const f = clamp(tt * FPS, 0, nF - 2), i0 = Math.floor(f), at = a => mix(a[i0], a[i0 + 1], f - i0), HX = 800, sc = at(scroll), hd = at(headRaw), X = k => HX + k - sc, Y = e => BASE - rise(e) * PEAK + dy;
-      let hx = -1, hy = 0, he = 0, lx = -1e9; const tops = [];
-      g.beginPath(); g.moveTo(-5, H + 5); g.lineTo(-5, BASE + dy);
+      let hx = -1, hy = 0, he = 0, lx = -1e9; const tops = [], p = new Path2D(), lift = c.e.length * 34;
+      p.moveTo(-5, H + 5); p.lineTo(-5, BASE + dy);
       for (const a of A) {
         const x0 = X(a.k0), x1 = X(a.k1); if (x0 > W || tt < a.t0) break; if (x1 < -5) continue;
         const end = Math.min(1, (hd - a.k0) / (a.k1 - a.k0)), n = a.ele.length, wpx = a.k1 - a.k0, skip = Math.max(1, Math.floor(n / Math.max(8, wpx))); let top = -1, tx = 0;
-        for (let i = 0; i < n; i += skip) { const u = i / (n - 1); if (u > end) break; hx = x0 + u * wpx; he = a.ele[i]; hy = Y(he); g.lineTo(hx, hy); if (he > top) { top = he; tx = hx; } }
+        for (let i = 0; i < n; i += skip) { const u = i / (n - 1); if (u > end) break; hx = x0 + u * wpx; he = a.ele[i]; hy = Y(he); p.lineTo(hx, hy); if (he > top) { top = he; tx = hx; } }
         if (tt >= a.t1 && rise(top) > 0.42) tops.push([tx, top, clamp((tt - a.t1) / 0.3)]);
       }
-      if (hx >= 0) g.lineTo(hx, BASE + dy); g.lineTo(W + 5, BASE + dy); g.lineTo(W + 5, H + 5); g.closePath(); g.fillStyle = c.b; g.fill();
+      if (hx >= 0) p.lineTo(hx, BASE + dy); p.lineTo(W + 5, BASE + dy); p.lineTo(W + 5, H + 5); p.closePath();
+      c.e.forEach((ink, i) => { g.save(); g.translate(0, -34 * (c.e.length - i)); g.fillStyle = ink; g.fill(p); g.restore(); }); g.fillStyle = c.b; g.fill(p);
       const live = A.some(a => tt >= a.t0 && tt < a.t1);
-      for (const [x, e, al] of tops) if (x - lx > 170 && x > 60 && x < hx - 130) { lx = x; text(g, `${num(e)} m`, x, Y(e) - 16, 28, c.i, {al: 'center', a: al}); }
-      if (live && hx >= 0) text(g, `${num(Math.max(0, he))} m`, hx + 14, Math.min(hy, BASE + dy) - 16, 40, c.i);
+      for (const [x, e, al] of tops) if (x - lx > 170 && x > 60 && x < hx - 130) { lx = x; text(g, `${num(e)} m`, x, Y(e) - 16 - lift, 28, c.i, {al: 'center', a: al}); }
+      if (live && hx >= 0) text(g, `${num(Math.max(0, he))} m`, hx + 14, Math.min(hy, BASE + dy) - 16 - lift, 40, c.i);
     }
     function caption(g, a, tt, c) {
       const u = out3((tt - INTRO + 0.1) / 0.4), y = BASE + 160 + (1 - u) * 320; if (u <= 0) return;
+      if (ST.flat) { // the distance is the headline, the date goes into the line under it
+        text(g, `${kmText(a.km)} km`, M - 14, y + 62, 244, c.t);
+        text(g, `${VERB[a.sport]} on ${a.day} ${MONTHS[a.mon]}${a.elev >= 30 ? `, ${num(a.elev)} m up` : ''}`, M, y + 142, 44, c.t); if (a.place) text(g, a.place, M, y + 198, 44, c.t, {a: 0.62, max: W - 2 * M});
+        return;
+      }
       text(g, `${a.day} ${MONTHS[a.mon]}`, M - 5, y, 112, c.t);
       text(g, `${VERB[a.sport]} ${kmText(a.km)} km${a.elev >= 30 ? `, ${num(a.elev)} m up` : ''}`, M, y + 80, 44, c.t); if (a.place) text(g, a.place, M, y + 136, 44, c.t, {a: 0.62, max: W - 2 * M});
     }
@@ -353,14 +387,14 @@
 
     /* ---------- the year as a print ---------- */
     // Twelve stripes, January on top: a stripe is as thick as the month was long, its upper edge is the month's altitude.
-    function stripes(g, R, {colors = LOOKS.map(l => l.g), amp = 110, min = 34, foot = 0, u = 1, labels = false} = {}) { // with labels the left edge stays flat, so the words stand on their own colour
+    function stripes(g, R, {colors = ST.tones, amp = ST.amp, min = 34, foot = 0, u = 1, labels = false} = {}) { // with labels the left edge stays flat, so the words stand on their own colour
       const all = months.reduce((s, m) => s + m.km, 0) || 1, free = R.h - 12 * min - foot; let y = R.y;
       months.forEach((m, i) => {
         const h = min + free * m.km / all, v = ease(u * 1.75 - i * 0.068), x0 = R.x + R.w * (1 - v), lead = labels ? 380 : 0, k = (R.w - lead) / (m.km || 1); if (v <= 0) { y += h; return; }
         g.save(); g.beginPath(); g.rect(x0, R.y - amp - 5, R.w, R.h + amp + 10); g.clip(); g.beginPath(); g.moveTo(R.x - 2, R.y + R.h + 2); g.lineTo(R.x - 2, y); let x = R.x + lead; g.lineTo(x, y);
         for (const a of m.l) { const n = a.ele.length, w = a.km * k, sk = Math.max(1, Math.floor(n / Math.max(8, w * 1.4))); for (let j = 0; j < n; j += sk) g.lineTo(x + j / (n - 1) * w, y - rise(a.ele[j]) * amp); x += w; }
         g.lineTo(R.x + R.w + 2, m.l.length ? y - rise(m.l.at(-1).ele.at(-1)) * amp : y); g.lineTo(R.x + R.w + 2, R.y + R.h + 2); g.closePath(); g.fillStyle = colors[i]; g.fill();
-        if (labels) { const c = LOOKS[i].i, by = y + min / 2 + 14; text(g, MONTHS[i], M, by, 28, c); if (m.km) text(g, `${num(m.km)} km`, 350, by, 28, c, {al: 'right'}); }
+        if (labels) { const c = wordsOn(colors[i]), by = y + min / 2 + 14; text(g, MONTHS[i], M, by, 28, c); if (m.km) text(g, `${num(m.km)} km`, 350, by, 28, c, {al: 'right'}); }
         g.restore(); y += h;
       });
     }
@@ -387,26 +421,27 @@
       g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
       if (tt < END) {
         const i = A.findIndex(a => tt < a.t1), now = i < 0 ? A.length - 1 : i; let n = looks.length - 1; while (looks[n].t > tt) n--;
-        let b = n; while (b > 0 && tt < looks[b].t + WIPE) b--;
-        for (let j = b; j <= n; j++) { // the pictures on screen, left to right
-          const l = looks[j], x0 = j === b ? 0 : Math.round(W * (1 - ease((tt - l.t) / WIPE))), x1 = j === n ? W : Math.round(W * (1 - ease((tt - looks[j + 1].t) / WIPE))); if (x1 <= x0) continue;
-          const c = l.c, tl = localAt(l.sh, tt), a = A[clamp(j < n ? looks[j + 1].k - 1 : Math.max(l.k ?? 0, tt >= A[now].t0 ? now : now - 1), 0, A.length - 1)];
-          g.save(); g.beginPath(); g.rect(x0, 0, x1 - x0, H); g.clip();
+        const N = ST.columns, came = l => (tt - l.t) / ST.change; let b = n; while (b > 0 && came(looks[b]) < 1) b--;
+        for (let j = b; j <= n; j++) { // the pictures on screen: side by side, or in columns one over another
+          const l = looks[j], x0 = N || j === b ? 0 : Math.round(W * (1 - ease(came(l)))), x1 = N || j === n ? W : Math.round(W * (1 - ease(came(looks[j + 1])))); if (x1 <= x0) continue;
+          const c = ST.looks[l.s], tl = localAt(l.sh, tt), a = A[clamp(j < n ? looks[j + 1].k - 1 : Math.max(l.k ?? 0, tt >= A[now].t0 ? now : now - 1), 0, A.length - 1)];
+          g.save(); g.beginPath(); if (N && j > b) for (let k = 0; k < N; k++) { const h = Math.round(H * ease(came(l) * 1.6 - k * 0.6 / (N - 1))); g.rect(k * W / N, H - h, W / N, h); } else g.rect(x0, 0, x1 - x0, H); g.clip();
           map(g, l.sh, camOf(l.sh, tl), tt < A[0].t0 ? -1 : tl, MAP, c, {step: j === n ? step : 0}); seam(g, tt, c);
           const s = a.sum + (tt < a.t0 ? 0 : a.km * prog(a)((tt - a.t0) / (a.dur * 0.94))); text(g, String(year), M, 136, 44, c.i); if (tt > INTRO) text(g, `${num(s)} km so far`, W - M, 136, 44, c.i, {al: 'right'}); else text(g, used.map(x => `${count(x)} ${{bike: 'ride', run: 'run', hike: 'hike'}[x]}${count(x) === 1 ? '' : 's'}`).join(', '), W - M, 136, 44, c.i, {al: 'right'});
-          g.beginPath(); g.rect(0, BASE, W, H - BASE); g.clip(); const o = ease((tt - INTRO + 0.35) / 0.45); if (o < 1) { font(g, 100); const px = 100 * (W - 2 * M + 24) / g.measureText(String(year)).width; text(g, String(year), M - 22, H - 92 + o * 420, px, c.t); } caption(g, a, tt, c);
+          g.beginPath(); g.rect(0, BASE, W, H - BASE); g.clip(); const o = ease((tt - INTRO + 0.35) / 0.45); if (o < 1) { font(g, 300); const px = 300 * (W - 2 * M + 24) / g.measureText(String(year)).width; text(g, String(year), M - 22, H - 92 + o * 420, px, c.t); } caption(g, a, tt, c);
           g.restore();
         }
         return;
       }
-      const v = tt - END, u1 = ease(v / E1), u2 = ease((v - E1) / 1.1), cam = u2 > 0 ? lerpCam(camEnd, camFinal, u2) : lerpCam(homeLast, camEnd, u1), c = last;
+      const v = tt - END, u1 = ease(v / E1), u2 = ease((v - E1) / 1.1), cam = u2 > 0 ? lerpCam(camEnd, camFinal, u2) : lerpCam(homeLast, camEnd, u1), c = lookOf(last);
       map(g, home, cam, 1e9, FULL, c, {live: false, step, names: 1 - clamp((v - E1 + 0.2) / 0.4), limit: 6, top: 620});
-      if (u1 < 1) { const dy = ease(v / 0.9) * (H - BASE + PEAK + 60); if (dy < H - BASE + PEAK) { seam(g, END - 1e-3, scenes.at(-1).trip ? looks.at(-1).c : c, dy); g.save(); g.translate(0, dy); caption(g, A.at(-1), END, scenes.at(-1).trip ? looks.at(-1).c : c); g.restore(); } }
+      if (u1 < 1) { const dy = ease(v / 0.9) * (H - BASE + PEAK + 60); if (dy < H - BASE + PEAK) { seam(g, END - 1e-3, c, dy); g.save(); g.translate(0, dy); caption(g, A.at(-1), END, c); g.restore(); } }
       text(g, String(year), M, 136, 44, c.i); const rows = totals(c), gap = rows.length > 3 ? 88 : 104, px = rows.length > 3 ? 84 : 100;
       rows.forEach(([s, ink], i) => { const q = out3((v - 0.7 - i * 0.12) / 0.5); if (q > 0) { g.save(); g.beginPath(); g.rect(0, 180 + i * gap, W, gap + 4); g.clip(); text(g, s, M - 4, 180 + (i + 0.78) * gap + (1 - q) * gap, px, ink, {max: W - 2 * M}); g.restore(); } });
-      const u = clamp((v - E1 - 0.15) / (E2 - 0.15)); if (u > 0) { stripes(g, {x: 0, y: 1040, w: W, h: H - 1040}, {u, labels: true, foot: 44}); text(g, 'Map © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap. Terrain: Mapzen.', M, H - 26, 20, LOOKS[11].i, {a: 0.6 * clamp(u * 4 - 3)}); }
+      const u = clamp((v - E1 - 0.15) / (E2 - 0.15)); if (u > 0) { stripes(g, {x: 0, y: 1040, w: W, h: H - 1040}, {u, labels: true, foot: 44}); text(g, 'Map © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap. Terrain: Mapzen.', M, H - 26, 20, wordsOn(ST.tones[11]), {a: 0.6 * clamp(u * 4 - 3)}); }
     }
-    return {W, H, FPS, dur, acts: A, sheets: S, view: VIEW, prepare, draw, warm, needed, stripes, routes, months, trips: tripNames, get range() { return [lo, hi]; }, stats: {used, total, count, up}, marks: {INTRO, END, scenes, looks}};
+    function setStyle(k) { if (!STYLES[k] || ST === STYLES[k]) return; ST = STYLES[k]; for (const c of drawn.values()) c.width = c.height = 0; drawn.clear(); reliefKey = ''; lastT = -1; }
+    return {W, H, FPS, dur, setStyle, get look() { return ST; }, acts: A, sheets: S, view: VIEW, prepare, draw, warm, needed, stripes, routes, months, trips: tripNames, get range() { return [lo, hi]; }, stats: {used, total, count, up}, marks: {INTRO, END, scenes, looks}};
   }
-  window.TrainFilm = {make, W, H, FPS, LOOKS, FAM, util: {decode, homes, hide, sheets, metres, world, latOf, lonOf, readTile}};
+  window.TrainFilm = {make, W, H, FPS, STYLES, SEASON, FAM, util: {lum, wordsOn, decode, homes, hide, sheets, metres, world, latOf, lonOf, readTile}};
 })();

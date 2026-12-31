@@ -6,13 +6,15 @@
 <title>Неделя — конфиденциальность</title>
 <meta name="description" content="Какие данные использует приложение «Неделя» и как.">
 <style>
-:root{--bg:#FAFAF8;--ink:#1C1C1A;--ink-2:#4A4A46;--muted:#8C8C86;--line:#E7E7E2;--accent:#3E6B5A;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#121211;--ink:#EDEDE8;--ink-2:#C4C4BE;--muted:#8E8E88;--line:#2A2A27;--accent:#8FB8A6;color-scheme:dark}}
+@font-face{font-family:"Golos";src:url(fonts/golos-latin.woff2) format("woff2");font-weight:400 900;font-display:swap;unicode-range:U+20-7E,U+A0-FF,U+2013-2014,U+2018-201E,U+2026,U+2039-203A}
+@font-face{font-family:"Golos";src:url(fonts/golos-cyrillic.woff2) format("woff2");font-weight:400 900;font-display:swap;unicode-range:U+400-45F,U+2116}
+:root{--bg:#FFFFFF;--ink:#191D1C;--ink-2:#454B49;--muted:#6B716E;--line:#DEE0DC;--accent:#4F5B45;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#15181B;--ink:#EEEFEB;--ink-2:#C3C7C4;--muted:#8F9693;--line:#2C3135;--accent:#A9B59A;color-scheme:dark}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Golos",-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif}
 main{max-width:680px;margin:0 auto;padding:40px 16px 64px}
-h1{font-size:32px;line-height:1.15;letter-spacing:-.02em;margin:0 0 6px}
-h2{font-size:19px;margin:32px 0 8px}
+h1{font-size:40px;font-weight:500;line-height:1.02;letter-spacing:-.04em;margin:0 0 6px}
+h2{font-size:22px;font-weight:500;letter-spacing:-.02em;margin:32px 0 8px}
 p,li{color:var(--ink-2)}
 ul{padding-left:20px}
 li{margin:4px 0}

@@ -75,17 +75,18 @@
     if (mark) { g.font = `500 15px ${font}`; g.textAlign = 'left'; g.fillStyle = ink; if (back) { g.textAlign = 'center'; g.fillText(mark, 500, 706); } else g.fillText(mark, 562, 246); }
     return out;
   }
-  // Three colourways. Season: the film's own twelve colours. Night and Stone: one tone from light to dark, and the longest
+  // Four colourways. Quiet and Bold: the twelve colours of the film in that style (film.js). Night and Stone: one tone from light to dark, and the longest
   // month in colour.
   const tone = (a, b, n = 12) => { const v = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16)), p = v(a), q = v(b); return Array.from({length: n}, (_, i) => '#' + p.map((x, k) => Math.round(x + (q[k] - x) * i / (n - 1)).toString(16).padStart(2, '0')).join('')); };
   const WAYS = {
-    season: {name: 'Season', paper: '#DCDDDB', text: '#1B1C1E', base: '#141D33', line: '#F1F2EE', run: '#DDF45B', trim: '#D5D7D6', dots: ['#1D2A45', '#71876A', '#E4502A']},
+    quiet: {name: 'Quiet', film: true}, bold: {name: 'Bold', film: true},
     night: {name: 'Night', paper: '#A9ADB2', text: '#141518', base: '#17191D', line: '#E9EAE8', run: '#FF6A3A', trim: '#8B8F96', tones: ['#474D58', '#121316'], best: '#FF6A3A', dots: ['#17191D', '#474D58', '#FF6A3A']},
     stone: {name: 'Stone', paper: '#6F7872', text: '#F4F4EF', base: '#D9D8D0', line: '#24262A', run: '#1F4BE0', trim: '#8E8E88', tones: ['#CBCAC1', '#8C8A80'], best: '#1F4BE0', dots: ['#D9D8D0', '#8C8A80', '#1F4BE0']},
   };
+  const wayOf = key => { const s = WAYS[key].film && window.TrainFilm.STYLES[key]; return s ? {...WAYS[key], ...s.jersey, months: s.tones} : WAYS[key]; };
   // The design sheet, 1080 × 1920: front above, back below.
-  function sheet(g, J, film, year, key = 'season') {
-    const w = WAYS[key], best = film.months.reduce((a, m) => m.km > film.months[a].km ? m.m : a, 0), colors = w.tones ? tone(...w.tones).map((c, i) => i === best ? w.best : c) : window.TrainFilm.LOOKS.map(l => l.g);
+  function sheet(g, J, film, year, key = 'quiet') {
+    const w = wayOf(key), best = film.months.reduce((a, m) => m.km > film.months[a].km ? m.m : a, 0), colors = w.tones ? tone(...w.tones).map((c, i) => i === best ? w.best : c) : w.months;
     const font = window.TrainFilm.FAM, plain = c => k => { k.fillStyle = c; k.fillRect(-500, 0, 2000, 950); }, common = {sleeve: plain(w.base), collar: w.base, inside: w.base, trim: w.trim, font, ink: w.line};
     const front = J.make({...common, mark: String(year), torso: (k, R) => { plain(w.base)(k); film.stripes(k, {x: R.x, y: 284, w: R.w, h: 640}, {colors, amp: 92, min: 21, foot: 84}); }});
     const rear = J.make({...common, back: true, mark: `${Math.round(film.stats.used.reduce((s, x) => s + film.stats.total(x), 0)).toLocaleString('en-US')} km`, torso: k => { plain(w.base)(k); film.routes(k, {x: 330, y: 220, w: 340, h: 380}, {ink: w.line, run: w.run, width: 2.6, alpha: 0.62}); }});
@@ -97,5 +98,5 @@
     const long = new Date(2026, best, 1).toLocaleDateString('en-GB', {month: 'long'});
     t(`Front: altitude, month by month${w.best ? `. ${long}, the longest, in colour` : ''}`, 56, 1804, 30); t(`Back: the roads around ${film.sheets[0].place || 'home'}`, 56, 1846, 30);
   }
-  window.TrainJersey = {load, sheet, WAYS, S, W, H, BODY, both, NECK};
+  window.TrainJersey = {load, sheet, WAYS, wayOf, S, W, H, BODY, both, NECK};
 })();

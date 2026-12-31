@@ -211,17 +211,12 @@
     const dt = parseYmd(date), wk = ymd(mondayOf(dt)), di = (dt.getDay() + 6) % 7, week = TrainApp.state.weeks?.[wk];
     return (week?.sessions || []).map(x => effective(wk, x)).filter(x => x.day === di);
   }
-  // A half-circle meter for one ratio against a limit (calories): the track is a light step of the fill's hue.
-  function arc(e, t, w) {
-    const pc = t ? Math.min(100, e / t * 100) : 0, over = t && e > t * 1.1;
-    return `<svg class="arc" viewBox="0 0 120 64" width="${w}" aria-hidden="true"><path d="M10 60 A50 50 0 0 1 110 60" class="arc-tr" pathLength="100"/>${pc > 0.5 ? `<path d="M10 60 A50 50 0 0 1 110 60" class="arc-fg${over ? ' over' : ''}" pathLength="100" stroke-dasharray="${pc.toFixed(1)} 100"/>` : ''}</svg>`;
-  }
   const meter = (name, e, t, hue, unit) => `<div class="mrow"><span class="mrow-n"><i style="background:${hue}"></i>${name}</span><span class="mrow-b" style="--h:${hue}"><i style="width:${Math.min(100, t ? e / t * 100 : 0).toFixed(1)}%" class="${t && e > t * 1.1 ? 'over' : ''}"></i></span><span class="mrow-v"><b>${fmt(e)}</b><span class="muted"> / ${fmt(t)}${unit}</span></span></div>`;
-  // Three tabs at the top, for the person the add-on is on for.
+  // The sections as words at the top, for the person the add-on is on for.
   function tabs(cur) {
     if (!on()) return '';
     const T = [['today', L('Сегодня', 'Today')], ['week', L('Неделя', 'Week')], ['food', L('Еда', 'Food')], ['stats', L('Анализ', 'Insights')]];
-    return `<div class="tabs3" role="tablist" style="--n:${T.length}">${T.map(([v, n]) => `<button role="tab" data-a="food-tab" data-v="${v}" aria-selected="${cur === v}">${n}</button>`).join('')}</div>`;
+    return `<div class="tabs3" role="tablist">${T.map(([v, n]) => `<button role="tab" data-a="food-tab" data-v="${v}" aria-selected="${cur === v}">${n}</button>`).join('')}</div>`;
   }
   // On the Week tab: two lines — calories and protein against the day's target; a tap opens Food.
   function weekRow(wk, week, ti) {
@@ -232,7 +227,9 @@
     return `<button class="card food-wr" data-a="food-tab" data-v="food"><span class="wr-h"><b>${L('Еда сегодня', 'Food today')}</b><span class="nudge-go">›</span></span>${line(L('Калории', 'Calories'), E.kcal, T.kcal, '', 'var(--accent)')}${line(L('Белки', 'Protein'), E.p, T.p, L(' г', ' g'), 'var(--bike)')}</button>`;
   }
 
-  const head = (cur, title, sub) => `<header class="nav"><div class="nav-row"><span></span><span class="nav-right"><button class="nav-btn icon-btn" data-a="settings" aria-label="${L('Настройки', 'Settings')}">${icon('gear', 22)}</button></span></div>${tabs(cur)}<h1>${title}<span class="sub">${esc(sub)}</span></h1></header>`;
+  // The words stay at the top while scrolling; the title under them is what this screen shows: the day or the period.
+  const head = (cur, title, sub) => `<header class="nav"><div class="nav-row">${tabs(cur)}<button class="nav-btn icon-btn" data-a="settings" aria-label="${L('Настройки', 'Settings')}">${icon('gear', 22)}</button></div></header><div class="title"><h1>${esc(title)}<span class="sub">${esc(sub)}</span></h1></div>`;
+  const dayName = d => d.toLocaleDateString(L('ru-RU', 'en-GB'), {day: 'numeric', month: 'long'}), weekday = d => { const w = d.toLocaleDateString(L('ru-RU', 'en-GB'), {weekday: 'long'}); return w[0].toUpperCase() + w.slice(1); };
   // Where the day's number comes from, in one line, and how far the calibration has got.
   function whyLine(T) {
     const c = T.cal, n = x => String(x).replace('.', ',');
@@ -253,13 +250,12 @@
   function dayScreen() {
     const date = curDay(), isToday = date === todayStr(), d = F.log[date] || {s: {}, p: [], m: []}, ss = sessionsOn(date);
     const T = targets(ss), E = eaten(d), dow = (parseYmd(date).getDay() + 6) % 7, supps = suppsFor(dow);
-    const when = parseYmd(date).toLocaleDateString(L('ru-RU', 'en-GB'), {weekday: 'long', day: 'numeric', month: 'long'});
-    let h = `<main class="screen food-screen">${head('food', L('Еда', 'Food'), when + (isToday ? L(' · сегодня', ' · today') : ''))}`;
-    // the hero: one big number on a half-circle meter, then the three macros as a meter list
+    let h = `<main class="screen food-screen">${head('food', dayName(parseYmd(date)), weekday(parseYmd(date)) + (isToday ? L(', сегодня', ', today') : ''))}`;
+    // the block: one big number over its meter, then the three macros as a meter list
     if (T) {
       const left = T.kcal - Math.round(E.kcal);
-      h += `<section class="card fh"><div class="fh-arc" role="img" aria-label="${L(`Калории: ${fmt(E.kcal)} из ${fmt(T.kcal)}`, `Calories: ${fmt(E.kcal)} of ${fmt(T.kcal)}`)}">${arc(E.kcal, T.kcal, 240)}
-          <div class="fh-num"><b>${fmt(E.kcal)}</b><span class="muted">${L('из', 'of')} ${fmt(T.kcal)} ${L('ккал', 'kcal')}</span></div></div>
+      h += `<section class="card fh"><div class="fh-num"><b class="num">${fmt(E.kcal)}</b><span>${L('из', 'of')} ${fmt(T.kcal)} ${L('ккал', 'kcal')}</span></div>
+        <div class="fh-bar" role="img" aria-label="${L(`Калории: ${fmt(E.kcal)} из ${fmt(T.kcal)}`, `Calories: ${fmt(E.kcal)} of ${fmt(T.kcal)}`)}"><i style="width:${Math.min(100, E.kcal / T.kcal * 100).toFixed(1)}%"${E.kcal > T.kcal * 1.1 ? ' class="over"' : ''}></i></div>
         <p class="fh-left${left < 0 ? ' over' : ''}">${left >= 0 ? L(`Осталось ${fmt(left)} ккал`, `${fmt(left)} kcal left`) : L(`На ${fmt(-left)} ккал больше нормы`, `${fmt(-left)} kcal over`)}</p>
         <div class="mlist">${MAC().map(([k, n, hue]) => meter(n, E[k], T[k], hue, L(' г', ' g'))).join('')}</div>
         <p class="hint fh-why">${whyLine(T)}</p></section>`;
@@ -267,7 +263,7 @@
     } else h += `<section class="card fh"><label class="field">${L('Вес, кг — и покажу норму калорий и БЖУ на день', 'Weight, kg — for the day’s calorie and macro targets')}<input data-food="weight" type="number" inputmode="decimal" min="35" max="200" step="0.5" placeholder="75"></label><p class="hint" style="margin:8px 0 0">${L('Еду по фото или описанию оценивает ИИ (Claude): фото уходит на оценку и не хранится, остаётся только результат.', 'Meals by photo or text are estimated by AI (Claude): the photo is sent for the estimate and not kept, only the result is.')}</p></section>`;
     // fuel around the day's session
     const fuel = fuelFor(ss);
-    if (fuel) h += `<section class="card ffuel"><div class="ffuel-h"><span class="muted">${L('Под тренировку', 'Around training')}</span><b>${esc(fuel.head)}</b></div>${fuel.lines.map(l => { const [k, ...r] = l.split(': '); return `<div class="ffuel-l"><span>${esc(k)}</span><p>${esc(r.join(': '))}</p></div>`; }).join('')}</section>`;
+    if (fuel) h += `<section class="card ffuel"><div class="tday-h"><h2>${L('Под тренировку', 'Around training')}</h2><span class="muted">${esc(fuel.head)}</span></div>${fuel.lines.map(l => { const [k, ...r] = l.split(': '); return `<div class="ffuel-l"><span>${esc(k)}</span><p>${esc(r.join(': '))}</p></div>`; }).join('')}</section>`;
     // the log, with a strip of days to look back
     h += `<div class="section-title">${L('Лог', 'Log')}</div><div class="dstrip" role="tablist">`;
     for (let i = 0; i <= 13; i++) { // today first, then back in time
@@ -278,7 +274,7 @@
     if ((d.m || []).length) h += `<div class="list flog">${d.m.map((m, i) => `<div class="row frow${edit?.date === date && edit.i === i ? ' on' : ''}"><span class="frow-t muted">${new Date(m.at).toLocaleTimeString(L('ru-RU', 'en-GB'), {hour: '2-digit', minute: '2-digit'})}</span><button class="t frow-e" data-a="food-m-edit" data-i="${i}" aria-expanded="${edit?.date === date && edit.i === i}"><b>${esc(m.name)}</b><span>${L('Б', 'P')} ${m.p} · ${L('Ж', 'F')} ${m.f} · ${L('У', 'C')} ${m.c}${m.conf === 'low' ? L(' · оценка грубая', ' · rough estimate') : ''}${m.src === 'photo' ? L(' · по фото', ' · from a photo') : ''}${m.fixed ? L(' · поправлено', ' · corrected') : ''}</span></button><span class="v"><b>${fmt(m.kcal)}</b><span>${L('ккал', 'kcal')}</span></span><button class="nav-btn frow-x" data-a="food-m-del" data-i="${i}" aria-label="${L('Удалить', 'Delete')}">✕</button></div>${edit?.date === date && edit.i === i ? editHTML(m) : ''}`).join('')}</div>`;
     else h += `<div class="flog-empty"><b>${isToday ? L('Сегодня пока ничего', 'Nothing yet today') : L('За этот день записей нет', 'Nothing logged that day')}</b><span class="muted">${L('Сфоткай тарелку или опиши — кнопка «+ Еда» внизу.', 'Snap your plate or describe it — «+ Meal» below.')}</span></div>`;
     h += `<div class="quickp"><span class="muted">${L('Быстро: белок', 'Quick: protein')}</span>${[20, 30, 40].map(g => `<button class="chip" data-a="food-p" data-g="${g}">+${g} ${L('г', 'g')}</button>`).join('')}${(d.p || []).length ? `<button class="chip" data-a="food-p-undo" aria-label="${L('Отменить последнее', 'Undo last')}">↶</button>` : ''}</div>`;
-    if (supps.length) h += `<div class="section-title">${L('Добавки', 'Supplements')} · ${supps.filter(x => d.s?.[x.id]).length}/${supps.length}</div><div class="supps">${supps.map(x => `<button class="supp" data-a="food-s" data-id="${esc(x.id)}" aria-pressed="${!!d.s?.[x.id]}"><span class="supp-ck">${d.s?.[x.id] ? '✓' : ''}</span><span><b>${esc(x.name)}</b>${x.dose ? `<span class="muted">${esc(x.dose)}</span>` : ''}</span></button>`).join('')}</div>`;
+    if (supps.length) h += `<div class="section-title">${L('Добавки', 'Supplements')} <span class="muted num">${supps.filter(x => d.s?.[x.id]).length}/${supps.length}</span></div><div class="supps">${supps.map(x => `<button class="supp" data-a="food-s" data-id="${esc(x.id)}" aria-pressed="${!!d.s?.[x.id]}"><span class="supp-ck">${d.s?.[x.id] ? '✓' : ''}</span><span><b>${esc(x.name)}</b>${x.dose ? `<span class="muted">${esc(x.dose)}</span>` : ''}</span></button>`).join('')}</div>`;
     return h + '</main>';
   }
 
@@ -319,9 +315,7 @@
     const supps = suppsFor((now.getDay() + 6) % 7), suppDone = supps.filter(x => d.s?.[x.id]).length;
     const W = TrainApp.wellness, days = W?.days || [], w = days.find(x => x.date === date), past = days.filter(x => x.date < date && x.date >= ymd(addDays(parseYmd(date), -14)));
     const avg = k => { const xs = past.map(x => x[k]).filter(v => v != null); return xs.length >= 3 ? xs.reduce((a, b) => a + b, 0) / xs.length : null; };
-    const when = now.toLocaleDateString(L('ru-RU', 'en-GB'), {weekday: 'long', day: 'numeric', month: 'long'});
-    let h = `<main class="screen today-screen">${head('today', L('Сегодня', 'Today'), when)}`;
-    h += window.TrainRecap?.todayCard() || '';
+    let h = `<main class="screen today-screen">${head('today', dayName(now), weekday(now))}`;
     const planned = ss.filter(x => x.status === 'planned' || x.status === 'done'), done = ss.filter(x => x.status === 'done');
     const doneMin = done.reduce((t, x) => t + (x.act?.min ?? x.min), 0), planMin = planned.reduce((t, x) => t + x.min, 0);
     // tomorrow, for tonight's bedtime
@@ -347,10 +341,20 @@
       const ok = rows.filter(r => r[2]).length, miss = rows.filter(r => !r[2]).map(r => r[0].toLowerCase());
       const verdict = ok === rows.length ? L('Хороший день: всё по плану.', 'A good day: all on plan.') : L(`Добрать завтра: ${miss.join(', ')}.`, `To catch up tomorrow: ${miss.join(', ')}.`);
       const ectx = lastCtx.evening = dayCtx('evening', date, ss, T, E, supps, d, next);
-      h += `<section class="card tday-res"><div class="tday-eyebrow">${L('Итог дня', 'Day result')}</div><b class="tday-verdict">${esc(verdict)}</b>${aiNote('evening', ectx)}
+      h += `<section class="card tday-res"><div class="muted">${L('Итог дня', 'Day result')}</div><b class="tday-verdict">${esc(verdict)}</b>${aiNote('evening', ectx)}
         <div class="list">${rows.map(([n, v, good]) => `<div class="row"><span class="t"><b>${esc(n)}</b></span><span class="v"><b class="num">${esc(v)}</b></span><span class="tday-mark ${good ? 'ok' : 'miss'}" aria-label="${good ? L('в норме', 'on target') : L('ниже плана', 'below plan')}">${good ? '✓' : '·'}</span></div>`).join('')}</div>
         <p class="hint tday-bed">${esc(bedtime())}</p></section>`;
     }
+    // The day's plan: every session is a block of its sport's colour, what is done turns to stone. In the evening the result
+    // and the sleep come first.
+    const at = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    let plan = '<div class="tday-plan">';
+    if (planned.length) plan += planned.sort((a, b) => (a.start ?? 1e4) - (b.start ?? 1e4)).map(x => { const did = x.status === 'done'; return `<section class="hero ${KINDS[x.kind].sport}${did ? ' did' : ''}"><div class="hero-when num"><span>${did ? L('Сделано', 'Done') : x.start != null ? at(x.start) : L('Время не задано', 'No time set')}</span><span>${fDur(did ? (x.act?.min ?? x.min) : x.min)}</span></div><h2 class="${did ? 'hero-title sm-title' : 'hero-title'}">${esc(kName(x.kind))}</h2>${did ? '' : `<div class="hero-meta">${esc(TrainApp.sDetail(x) || '')}</div>`}</section>`; }).join('');
+    else plan += `<section class="hero rest"><h2 class="hero-title">${L('День отдыха', 'Rest day')}</h2>${next ? `<div class="hero-meta">${L(`Завтра: ${kName(next.kind).toLowerCase()}.`, `Tomorrow: ${kName(next.kind).toLowerCase()}.`)}</div>` : ''}</section>`;
+    if (!evening) { const mctx = lastCtx.morning = dayCtx('morning', date, ss, T, E, supps, d, next); plan += aiNote('morning', mctx); }
+    plan += `<button class="btn link" data-a="food-tab" data-v="week">${L('Открыть неделю', 'Open the week')} ›</button></div>`;
+    if (!evening) h += plan;
+    h += window.TrainRecap?.todayCard() || '';
     // sleep and stress
     // With Garmin (no Oura) the night may not be synced yet in the morning: show the latest night of the last two days.
     // Whoever has Garmin never gets «Подключи Oura» — that card is only for people with neither.
@@ -358,10 +362,10 @@
     const hasNight = x => x && (x.sleepMin || x.sleepScore != null);
     const n = hasNight(w) ? w : garmin ? days.slice().reverse().find(x => x.date >= ymd(addDays(parseYmd(date), -1)) && x.date <= date && hasNight(x)) : null;
     if (n) {
-      const ago = n.date !== date ? L(' · вчера', ' · yesterday') : '';
+      const from = [n.date !== date ? L('вчера', 'yesterday') : '', n.bed ? `${hhmm(n.bed)}–${hhmm(n.wake)}` : '', garmin ? 'Garmin' : ''].filter(Boolean).join(', ');
       const hv = avg('hrv'), rh = avg('rhr'), dHrv = hv && n.hrv ? Math.round((n.hrv / hv - 1) * 100) : null;
       const low = (n.readiness != null && n.readiness < 70) || (dHrv != null && dHrv <= -15);
-      h += `<section class="card tday-sleep"><div class="tday-eyebrow">${L('Сон', 'Sleep')}${n.bed ? ` · ${hhmm(n.bed)}–${hhmm(n.wake)}` : ''}${garmin ? ' · Garmin' : ''}${ago}</div>
+      h += `<section class="card tday-sleep"><div class="tday-h"><h2>${L('Сон', 'Sleep')}</h2><span class="muted num">${from}</span></div>
         <div class="tday-big"><b>${n.sleepMin ? durHM(n.sleepMin) : '—'}</b>${n.sleepScore != null ? `<span class="muted">${L('оценка', 'score')} ${n.sleepScore}</span>` : ''}</div>
         <div class="tday-stats">
           ${n.readiness != null ? `<div><span class="muted">${L('Готовность', 'Readiness')}</span><b class="num">${n.readiness}</b></div>` : ''}
@@ -372,20 +376,15 @@
         </div>
         ${TrainApp.readyHTML ? TrainApp.readyHTML('today') : low ? `<p class="tday-warn">${L('Восстановление ниже обычного. Если сегодня тяжёлая — можно облегчить: держи пульс в «Лёгком» или сократи на треть.', 'Recovery is below usual. If today is a hard one, ease it: keep HR in Easy or cut it by a third.')}</p>` : ''}</section>`;
     } else if (garmin) {
-      h += `<section class="card tday-sleep"><div class="tday-eyebrow">${L('Сон · Garmin', 'Sleep · Garmin')}</div><p class="hint">${!W ? L('Загружаю данные часов…', 'Loading your watch data…') : W.error ? L('Garmin не ответил — попробую позже.', 'Garmin didn’t answer — will retry.') : L('Данных за эту ночь ещё нет — синхронизируй часы в Garmin Connect.', 'No data for last night yet — sync the watch in Garmin Connect.')}</p></section>`;
+      h += `<section class="card tday-sleep"><div class="tday-h"><h2>${L('Сон', 'Sleep')}</h2><span class="muted">Garmin</span></div><p class="hint">${!W ? L('Загружаю данные часов…', 'Loading your watch data…') : W.error ? L('Garmin не ответил — попробую позже.', 'Garmin didn’t answer — will retry.') : L('Данных за эту ночь ещё нет — синхронизируй часы в Garmin Connect.', 'No data for last night yet — sync the watch in Garmin Connect.')}</p></section>`;
     } else if (TrainApp.cloud.me?.oura?.linked) {
-      h += `<section class="card tday-sleep"><div class="tday-eyebrow">${L('Сон', 'Sleep')}</div><p class="hint">${W?.error ? L('Oura не ответила — попробую позже.', 'Oura didn’t answer — will retry.') : L('Данных за эту ночь ещё нет — открой приложение Oura, чтобы кольцо синхронизировалось.', 'No data for last night yet — open the Oura app so the ring syncs.')}</p></section>`;
+      h += `<section class="card tday-sleep"><div class="tday-h"><h2>${L('Сон', 'Sleep')}</h2></div><p class="hint">${W?.error ? L('Oura не ответила — попробую позже.', 'Oura didn’t answer — will retry.') : L('Данных за эту ночь ещё нет — открой приложение Oura, чтобы кольцо синхронизировалось.', 'No data for last night yet — open the Oura app so the ring syncs.')}</p></section>`;
     } else if (TrainApp.cloud.me?.oura?.available) {
-      h += `<section class="card tday-sleep"><div class="tday-eyebrow">${L('Сон и стресс', 'Sleep and stress')}</div><p class="hint">${L('Подключи Oura — здесь будут сон, HRV, пульс покоя и стресс за день.', 'Connect Oura for sleep, HRV, resting HR and daytime stress here.')}</p><button class="btn quiet" data-a="oura">${L('Подключить Oura', 'Connect Oura')}</button></section>`;
+      h += `<section class="card tday-sleep"><div class="tday-h"><h2>${L('Сон и стресс', 'Sleep and stress')}</h2></div><p class="hint">${L('Подключи Oura — здесь будут сон, HRV, пульс покоя и стресс за день.', 'Connect Oura for sleep, HRV, resting HR and daytime stress here.')}</p><button class="btn quiet" data-a="oura">${L('Подключить Oura', 'Connect Oura')}</button></section>`;
     }
-    // the day's plan
-    h += `<section class="card tday-plan"><div class="tday-eyebrow">${L('План', 'Plan')}</div>`;
-    if (!evening) { const mctx = lastCtx.morning = dayCtx('morning', date, ss, T, E, supps, d, next); h += aiNote('morning', mctx); }
-    if (planned.length) h += `<div class="list">${planned.sort((a, b) => (a.start ?? 1e4) - (b.start ?? 1e4)).map(x => `<div class="row"><span class="t"><b><span class="dot ${KINDS[x.kind].sport}"></span> ${esc(kName(x.kind))}</b>${x.detail ? `<span>${esc(TrainApp.hrText ? TrainApp.hrText(x.detail) : x.detail)}</span>` : ''}</span><span class="v num"><b>${x.status === 'done' ? '✓' : x.start != null ? `${String(Math.floor(x.start / 60)).padStart(2, '0')}:${String(x.start % 60).padStart(2, '0')}` : ''}</b><span>${fDur(x.status === 'done' ? (x.act?.min ?? x.min) : x.min)}</span></span></div>`).join('')}</div>`;
-    else h += `<p class="hint">${L('День отдыха.', 'Rest day.')}${next ? ' ' + L(`Завтра — ${kName(next.kind).toLowerCase()}.`, `Tomorrow: ${kName(next.kind).toLowerCase()}.`) : ''}</p>`;
-    h += `<button class="btn link" data-a="food-tab" data-v="week">${L('Открыть неделю', 'Open the week')} ›</button></section>`;
+    if (evening) h += plan;
     // food
-    h += `<section class="card tday-food"><div class="tday-eyebrow">${L('Еда', 'Food')}</div>`;
+    h += `<section class="card tday-food"><div class="tday-h"><h2>${L('Еда', 'Food')}</h2></div>`;
     if (T) h += `<div class="mlist">${meter(L('Калории', 'Calories'), E.kcal, T.kcal, 'var(--accent)', '')}${meter(L('Белки', 'Protein'), E.p, T.p, 'var(--bike)', L(' г', ' g'))}</div>`;
     else h += `<p class="hint">${L('Впиши вес на вкладке «Еда» — покажу норму.', 'Add your weight on the Food tab for targets.')}</p>`;
     if (supps.length) h += `<p class="hint" style="margin:10px 0 0">${L('Добавки', 'Supplements')}: ${suppDone}/${supps.length}${suppDone < supps.length ? ' — ' + esc(supps.filter(x => !d.s?.[x.id]).map(x => x.name).join(', ')) : ' ✓'}</p>`;
@@ -417,8 +416,8 @@
     const avg = (rows, f) => rows.length ? rows.reduce((t, r) => t + f(r), 0) / rows.length : 0;
     const prevMin = acts.filter(a => { const d = a.start.slice(0, 10), s = ymd(addDays(parseYmd(todayStr()), -2 * period + 1)), e = ymd(addDays(parseYmd(todayStr()), -period)); return d >= s && d <= e; }).reduce((t, a) => t + a.min, 0);
     const protHit = dayRows.filter(r => r.tg && r.ea.p >= r.tg.p * 0.9).length;
-    let h = `<main class="screen stats-screen">${head('stats', L('Анализ', 'Insights'), L(`последние ${period} дней`, `last ${period} days`))}
-      <div class="seg" role="group" style="margin:4px 0 14px">${[7, 30, 90].map(p => `<button data-a="food-period" data-p="${p}" aria-pressed="${period === p}">${p} ${L('дней', 'days')}</button>`).join('')}</div>${window.TrainRecap?.card() || ''}`;
+    let h = `<main class="screen stats-screen">${head('stats', L(`${period} дней`, `${period} days`), L('Тренировки и еда за это время', 'Training and food over that time'))}
+      <div class="seg" role="group" style="margin:0 0 20px">${[7, 30, 90].map(p => `<button data-a="food-period" data-p="${p}" aria-pressed="${period === p}">${p} ${L('дней', 'days')}</button>`).join('')}</div>${window.TrainRecap?.card() || ''}`;
     // KPI row: three stat tiles
     const dWeek = period / 7, delta = prevMin ? Math.round((totMin - prevMin) / prevMin * 100) : null;
     h += `<div class="kpis">
@@ -474,7 +473,7 @@
   function settings() {
     if (!on()) return '';
     const D = DAYS();
-    return `<div class="section-title">${L('Питание и добавки', 'Food and supplements')} <span class="muted" style="text-transform:none;letter-spacing:0">· ${L('только у тебя', 'only for you')}</span></div>
+    return `<div class="section-title">${L('Питание и добавки', 'Food and supplements')} <span class="muted">${L('только у тебя', 'only for you')}</span></div>
       <div class="wiz-row"><label class="field">${L('Вес, кг', 'Weight, kg')}<input data-food="weight" type="number" inputmode="decimal" min="35" max="200" step="0.5" value="${esc(F.weight || '')}" placeholder="75"></label>
         <label class="field">${L('Пол', 'Sex')}<select data-food="sex"><option value="">—</option><option value="m"${F.sex === 'm' ? ' selected' : ''}>${L('мужской', 'male')}</option><option value="f"${F.sex === 'f' ? ' selected' : ''}>${L('женский', 'female')}</option></select></label></div>
       <div class="wiz-row"><label class="field">${L('Рост, см', 'Height, cm')}<input data-food="height" type="number" inputmode="numeric" min="130" max="220" step="1" value="${esc(F.height || '')}" placeholder="178"></label>
@@ -546,71 +545,67 @@
   });
   const css = document.createElement('style');
   css.textContent = `.food-fab{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(var(--tab, 64px) + 16px + env(safe-area-inset-bottom,0px));z-index:6;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
-.food-fab-btn{min-height:52px;min-width:52px;padding:0 18px;border-radius:26px;background:var(--accent);color:var(--bg);font-weight:600;font-size:16px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.food-fab-btn{min-height:52px;min-width:52px;padding:0 22px;border-radius:999px;background:var(--ink);color:var(--bg);font-weight:500;font-size:16px;box-shadow:0 0 0 1px var(--bg)}
 .food-fab-btn.close{background:var(--danger);color:#fff}
 .food-ph{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .food-fab.open{inset:0;right:0;bottom:0;z-index:25;display:block}
 .food-scrim{position:absolute;inset:0;background:rgba(0,0,0,.45);animation:fsfade .18s ease-out}
-.food-sheet{position:absolute;left:0;right:0;bottom:0;margin:0 auto;max-width:680px;background:var(--bg);border-radius:20px 20px 0 0;padding:14px max(20px,env(safe-area-inset-right,0px)) calc(20px + env(safe-area-inset-bottom,0px)) max(20px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:12px;max-height:85vh;overflow-y:auto;animation:fsup .22s cubic-bezier(.2,.8,.2,1)}
+.food-sheet{position:absolute;left:0;right:0;bottom:0;margin:0 auto;max-width:680px;background:var(--bg);padding:14px max(20px,env(safe-area-inset-right,0px)) calc(20px + env(safe-area-inset-bottom,0px)) max(20px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:12px;max-height:85vh;overflow-y:auto;animation:fsup .22s cubic-bezier(.2,.8,.2,1)}
 @keyframes fsup{from{transform:translateY(24px);opacity:.6}}@keyframes fsfade{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){.food-sheet,.food-scrim{animation:none}}
-.fs-head{display:flex;justify-content:space-between;align-items:center}.fs-head b{font-size:20px;font-weight:700}
+.fs-head{display:flex;justify-content:space-between;align-items:center}.fs-head b{font-size:22px;font-weight:500;letter-spacing:-.02em}
 .fs-tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.fs-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:104px;border-radius:16px;background:var(--fill);color:var(--ink);font-size:16px;font-weight:600;cursor:pointer}
-.fs-tile.primary{background:var(--accent);color:var(--bg)}
+.fs-tile{display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:8px;min-height:112px;padding:14px;background:var(--stone);color:var(--ink);font-size:17px;font-weight:500;letter-spacing:-.01em;cursor:pointer}
+.fs-tile.primary{background:var(--ink);color:var(--bg)}
 .fs-text{display:flex;gap:8px;align-items:center}
-.fs-text input{flex:1;min-width:0;border:0;background:var(--fill);border-radius:14px;padding:13px 16px;font:inherit;font-size:17px;min-height:50px;outline:none;color:var(--ink)}
-.fs-text input:focus{box-shadow:0 0 0 2px var(--accent)}
+.fs-text input{flex:1;min-width:0;border:1px solid var(--edge);border-radius:999px;background:var(--bg);padding:13px 18px;font:inherit;font-size:16px;min-height:52px;color:var(--ink)}
+.fs-text input:focus{outline:2px solid var(--ink);outline-offset:1px}
 .fs-hint{font-size:14px;margin:-4px 2px 0}
-.fs-sub{font-size:13px;text-transform:uppercase;letter-spacing:.04em;margin-top:4px}
+.fs-sub{font-size:18px;font-weight:500;letter-spacing:-.01em;color:var(--ink);margin-top:8px}
 .fs-rep{display:flex;flex-direction:column;border-top:1px solid var(--line)}
 .fs-rep-row{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 2px;border-bottom:1px solid var(--line);text-align:left;background:none;color:var(--ink);font-size:16px}
 .fs-rep-n{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fs-plus{width:30px;height:30px;border-radius:15px;display:flex;align-items:center;justify-content:center;background:var(--fill);color:var(--accent);font-size:20px;font-weight:600;flex:none}
+.fs-plus{width:32px;height:32px;border-radius:999px;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 0 0 1px var(--edge);color:var(--ink);font-size:20px;flex:none}
 .food-fab-btn.busy{display:flex;align-items:center;gap:8px}
 .fs-spin{width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:fsspin .8s linear infinite}
 @keyframes fsspin{to{transform:rotate(360deg)}}
-.food-fab-panel{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:8px;width:min(320px,calc(100vw - 32px));box-shadow:0 10px 30px rgba(0,0,0,.3)}
-.tabs3{display:grid;grid-template-columns:repeat(var(--n,4),1fr);background:var(--fill);border-radius:12px;padding:3px;margin:6px 0 4px}
-.tabs3 button{min-height:36px;border-radius:9px;font-size:15px;font-weight:600;color:var(--ink-2)}
-.tabs3 button[aria-selected="true"]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
-.arc{display:block;overflow:visible}
-.arc path{fill:none;stroke-width:9;stroke-linecap:round}
-.arc-tr{stroke:color-mix(in srgb,var(--accent) 18%,var(--fill))}
-.arc-fg{stroke:var(--accent);transition:stroke-dasharray .4s}
-.arc-fg.over{stroke:var(--warn)}
-.food-row .arc{flex:none}
-.food-row .arc path{stroke-width:14}
-.fh{padding:18px 16px 14px}
-.fh-arc{position:relative;width:240px;margin:0 auto}
-.fh-num{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;line-height:1.1}
-.fh-num b{font-size:48px;font-weight:700;letter-spacing:-.02em}
-.fh-num span{font-size:14px;margin-top:2px}
-.fh-left{text-align:center;margin:10px 0 14px;font-weight:600;color:var(--accent)}
+.food-fab-panel{background:var(--bg);border:1px solid var(--edge);padding:12px;display:flex;flex-direction:column;gap:8px;width:min(320px,calc(100vw - 32px))}
+.tabs3{display:flex;gap:clamp(12px,3.8vw,18px);flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+.tabs3 button{flex:none;min-height:44px;font-size:clamp(17px,4.9vw,20px);font-weight:500;letter-spacing:-.025em;color:var(--muted);white-space:nowrap}
+.tabs3 button[aria-selected="true"]{color:var(--ink)}
+.card.fh{--muted:var(--muted-b);--blk:var(--stone);margin-inline:-20px;padding:20px 20px 18px;border:0;background:var(--stone)}
+.fh-num{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;font-size:16px}
+.fh-num b{font-size:clamp(56px,17.5vw,76px);font-weight:500;letter-spacing:-.05em;line-height:.95}
+.fh-bar{height:18px;margin:16px 0 10px;background:color-mix(in srgb,var(--ink) 14%,var(--stone));overflow:hidden}
+.fh-bar i{display:block;height:100%;background:var(--ink);transition:width .4s}
+.fh-bar i.over{background:var(--warn)}
+.fh-left{font-size:16px;font-weight:500;color:var(--ink)}
 .fh-left.over{color:var(--warn)}
+.fh .mlist{margin-top:20px}
 .mlist{display:flex;flex-direction:column;gap:12px}
-.mrow{display:grid;grid-template-columns:96px 1fr 104px;gap:10px;align-items:center;font-size:15px}
+.mrow{display:grid;grid-template-columns:92px 1fr 108px;gap:12px;align-items:center;font-size:15px}
 .mrow-n{display:flex;align-items:center;gap:8px}
-.mrow-n i{width:8px;height:8px;border-radius:50%;flex:none}
-.mrow-b{height:8px;border-radius:4px;background:color-mix(in srgb,var(--h) 18%,var(--fill));overflow:hidden}
-.mrow-b i{display:block;height:100%;border-radius:4px;background:var(--h);transition:width .4s}
+.mrow-n i{width:10px;height:10px;flex:none}
+.mrow-b{height:10px;background:color-mix(in srgb,var(--h) 20%,var(--blk,var(--fill)));overflow:hidden}
+.mrow-b i{display:block;height:100%;background:var(--h);transition:width .4s}
 .mrow-b i.over{background:var(--warn)}
 .mrow-v{text-align:right;font-variant-numeric:tabular-nums}
-.mrow-v .muted{font-size:13px}
+.mrow-v .muted{font-size:14px}
 .fh-why{margin:12px 0 0}
 .ffuel-h{display:flex;flex-direction:column;gap:2px;margin-bottom:6px}
 .ffuel-h b{font-size:17px}
 .ffuel-l{display:grid;grid-template-columns:84px 1fr;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
 .ffuel-l span{font-weight:600}
 .ffuel-l p{margin:0;color:var(--ink-2)}
-.dstrip{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
+.dstrip{display:flex;gap:2px;overflow-x:auto;margin-inline:-8px;padding:0 0 10px;scrollbar-width:none}
 .dstrip::-webkit-scrollbar{display:none}
-.dchip{flex:none;width:48px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 7px;border-radius:12px;background:var(--fill);font-size:12px;color:var(--ink-2)}
-.dchip b{font-size:17px;color:var(--ink)}
-.dchip i{width:26px;height:3px;border-radius:2px;background:var(--bg);overflow:hidden;margin-top:3px}
-.dchip i em{display:block;height:100%;background:var(--accent)}
+.dchip{flex:none;width:50px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 0 8px 8px;font-size:13px;color:var(--muted)}
+.dchip b{font-size:22px;font-weight:500;letter-spacing:-.03em;line-height:1.1;color:var(--ink)}
+.dchip i{width:34px;height:4px;background:var(--fill);overflow:hidden;margin-top:4px}
+.dchip i em{display:block;height:100%;background:var(--ink)}
 .dchip[aria-selected="true"]{background:var(--ink);color:var(--bg)}
 .dchip[aria-selected="true"] b{color:var(--bg)}
+.dchip[aria-selected="true"] i em{background:var(--bg)}
 .dchip[aria-selected="true"] i{background:color-mix(in srgb,var(--bg) 30%,transparent)}
 .flog .frow{display:grid;grid-template-columns:44px 1fr auto 28px;gap:10px;align-items:center}
 .frow-t{font-size:13px;font-variant-numeric:tabular-nums}
@@ -625,63 +620,66 @@
 .fedit-n{display:flex;flex-direction:column;font-size:15px}.fedit-n .muted{font-size:12px}
 .fedit-g{display:flex;align-items:center;gap:4px}.fedit-g input{width:72px;text-align:right;min-height:40px}
 .fedit-fix{display:flex;gap:8px}.fedit-fix input{flex:1;min-width:0;min-height:44px}
-.flog-empty{display:flex;flex-direction:column;gap:4px;padding:18px;border:1.5px dashed var(--line);border-radius:14px;text-align:center}
+.flog-empty{display:flex;flex-direction:column;gap:4px;padding:18px 0;border-block:1px solid var(--line)}
 .stats-screen{padding-bottom:60px}
-.today-screen{padding-bottom:120px}.tday-eyebrow{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px}
-.tday-res{border:1.5px solid color-mix(in srgb,var(--accent) 40%,transparent)}.tday-verdict{display:block;font-size:18px;margin-bottom:6px}
-.tday-mark{width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}.tday-mark.ok{background:var(--accent);color:var(--accent-ink)}.tday-mark.miss{background:var(--bg);color:var(--muted)}
+.today-screen{padding-bottom:120px}.tday-h{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:12px}.tday-h .muted{font-size:15px}
+.card.tday-res{--muted:var(--muted-b);--line:color-mix(in srgb,var(--ink) 16%,transparent);margin-inline:-20px;padding:20px;border:0;background:var(--accent-wash)}.tday-verdict{display:block;font-size:32px;font-weight:500;letter-spacing:-.035em;line-height:1.05;margin:4px 0 12px;text-wrap:balance}
+.tday-mark{width:24px;height:24px;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}.tday-mark.ok{background:var(--ink);color:var(--bg)}.tday-mark.miss{color:var(--muted)}
 .tday-res .row{gap:10px}.tday-bed{margin:10px 0 0}
-.tday-big{display:flex;align-items:baseline;gap:10px;margin-bottom:12px}.tday-big b{font-size:40px;letter-spacing:-.02em}
-.tday-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}.tday-stats>div{background:var(--bg);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;font-size:12px}
-.tday-stats b{font-size:20px}.tday-stats .up{color:var(--accent)}.tday-stats .down{color:var(--warn)}
+.tday-big{display:flex;align-items:baseline;gap:10px;margin-bottom:16px}.tday-big b{font-size:44px;font-weight:500;letter-spacing:-.04em;line-height:1}
+.tday-stats{display:grid;grid-template-columns:1fr 1fr;column-gap:20px}.tday-stats>div{border-top:1px solid var(--line);padding:12px 0;display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:2px 8px;font-size:14px}.tday-stats>div>span:nth-of-type(2){grid-column:1 / -1}
+.tday-stats b{font-size:22px;font-weight:500;letter-spacing:-.02em}.tday-stats .up{color:var(--accent)}.tday-stats .down{color:var(--warn)}
 .tday-warn{margin:12px 0 0;font-size:14px;color:var(--warn)}.tday-plan .btn.link,.tday-food .btn.link{margin-top:6px;justify-content:flex-start;padding-left:0}
-.tday-later{text-align:center;margin:16px 0}
-.tday-ai{font-size:15px;line-height:1.45;margin:0 0 10px;color:var(--ink-2)}.tday-ai-r{color:var(--muted);font-size:14px;padding:0 4px;min-height:0}
-.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:4px}
-.kpi{background:var(--fill);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:2px;font-size:12px;min-width:0}
-.kpi b{font-size:24px;line-height:1.2}
+.tday-later{margin:16px 0}
+.tday-ai{font-size:16px;line-height:1.45;margin:0 0 10px;color:var(--ink)}.tday-ai-r{color:var(--muted);font-size:14px;padding:0 4px;min-height:0}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);margin-top:20px;border-top:1px solid var(--line)}
+.kpi{padding:14px 10px 18px 0;display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:1.3;min-width:0}
+.kpi+.kpi{padding-left:12px;border-left:1px solid var(--line)}
+.kpi b{font-size:30px;font-weight:500;letter-spacing:-.035em;line-height:1}
 .kpi .up{color:var(--accent)}
 .kpi .down{color:var(--warn)}
-.chart{padding:14px 14px 10px}
-.chart-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px}
-.chart-h .muted{font-size:12px}
-.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--ink-2);margin-bottom:10px}
+.card.chart{margin:0;padding:22px 0 16px}
+.chart-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:10px}
+.chart-h b{font-size:22px;font-weight:500;letter-spacing:-.02em;line-height:1.2}
+.chart-h .muted{font-size:14px;text-align:right}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;color:var(--ink-2);margin-bottom:12px}
 .legend span{display:flex;align-items:center;gap:6px}
-.legend i{width:10px;height:10px;border-radius:3px}
-.legend i.tick{height:2px;width:12px;background:var(--ink);border-radius:1px}
-.bars{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:2px;height:132px;align-items:end;border-bottom:1px solid var(--line)}
-.bcol{position:relative;height:100%;width:100%;display:flex;align-items:flex-end;justify-content:center;padding:0 1px;min-width:0;min-height:0;border-radius:0}
-.bcol.on{background:color-mix(in srgb,var(--ink) 6%,transparent);border-radius:6px 6px 0 0}
-.bstack{display:flex;flex-direction:column-reverse;gap:2px;flex:0 0 auto;width:min(26px,100%);border-radius:4px 4px 0 0;overflow:hidden}
+.legend i{width:10px;height:10px}
+.legend i.tick{height:2px;width:14px;background:var(--ink)}
+.card.chart .bars{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:2px;height:140px;align-items:end;border-bottom:1px solid var(--line)}
+.bcol{position:relative;height:100%;width:100%;display:flex;align-items:flex-end;justify-content:center;padding:0 1px;min-width:0;min-height:0}
+.bcol.on{background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.bstack{display:flex;flex-direction:column-reverse;gap:2px;flex:0 0 auto;width:min(30px,100%);overflow:hidden}
 .bstack i{display:block;min-height:2px}
-.bone{flex:0 0 auto;width:min(26px,100%);background:var(--accent);border-radius:4px 4px 0 0}
+.bone{flex:0 0 auto;width:min(30px,100%);background:var(--accent)}
 .bone.over{background:var(--warn)}
-.btick{position:absolute;left:12%;right:12%;height:2px;background:var(--ink);opacity:.7;border-radius:1px}
-.xax{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:2px;font-size:11px;color:var(--muted);text-align:center;margin-top:4px;font-variant-numeric:tabular-nums}
-.readout{font-size:13px;margin:10px 0 0;min-height:18px}
-.tview{margin-top:8px;font-size:13px}
+.btick{position:absolute;left:10%;right:10%;height:2px;background:var(--ink)}
+.xax{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:2px;font-size:12px;color:var(--muted);text-align:center;margin-top:5px;font-variant-numeric:tabular-nums}
+.card.chart .readout{font-size:15px;margin:10px 0 0;padding:0;min-height:21px}
+.tview{margin-top:8px;font-size:14px}
 .tview summary{color:var(--muted);cursor:pointer}
 .tview table{width:100%;border-collapse:collapse;margin-top:6px;font-variant-numeric:tabular-nums}
 .tview th,.tview td{text-align:right;padding:4px 6px;border-bottom:1px solid var(--line)}
 .tview th:first-child,.tview td:first-child{text-align:left}
-.cmps{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.cmp{background:var(--bg);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:2px;font-size:12px}
-.cmp b{font-size:22px}
+.cmps{display:grid;grid-template-columns:1fr 1fr}
+.cmps .cmp{padding:4px 12px 4px 0;display:flex;flex-direction:column;gap:4px;font-size:14px;width:auto}
+.cmps .cmp+.cmp{padding-left:12px;border-left:1px solid var(--line)}
+.cmp b{font-size:30px;font-weight:500;letter-spacing:-.035em;line-height:1.05}
 .food-fab.low{bottom:calc(20px + env(safe-area-inset-bottom,0px))}
-.food-wr{display:flex;flex-direction:column;gap:10px;width:100%;text-align:left;padding:14px 16px}.wr-h{display:flex;justify-content:space-between;align-items:center}.wr-l{display:grid;grid-template-columns:76px 1fr 112px;gap:10px;align-items:center;font-size:14px}.wr-v{text-align:right;font-variant-numeric:tabular-nums}.wr-v .muted{font-size:12px}
+.food-wr{display:flex;flex-direction:column;gap:10px;width:100%;text-align:left}.wr-h{display:flex;justify-content:space-between;align-items:center}.wr-l{display:grid;grid-template-columns:76px 1fr 112px;gap:10px;align-items:center;font-size:14px}.wr-v{text-align:right;font-variant-numeric:tabular-nums}.wr-v .muted{font-size:12px}
 .food-row{gap:10px}
 .food-row>span:nth-child(2){flex:1}
 .fuel-l{display:grid;grid-template-columns:84px 1fr;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:14px}
 .fuel-l span{font-weight:600}
 .fuel-l p{margin:0;color:var(--ink-2)}
 .quickp{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:12px 0 4px;font-size:14px}
-.quickp .chip{min-height:34px;padding:6px 12px}
-.supps{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
-.supp{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--fill);text-align:left}
-.supp>span:last-child{display:flex;flex-direction:column;font-size:14px}
-.supp .muted{font-size:12px}
-.supp-ck{width:24px;height:24px;border-radius:50%;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex:none}
-.supp[aria-pressed="true"] .supp-ck{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.quickp .chip{min-height:44px;padding:6px 14px}
+.supps{display:grid;grid-template-columns:1fr;border-top:1px solid var(--line)}
+.supp{display:flex;align-items:center;gap:14px;min-height:56px;padding:8px 0;border-bottom:1px solid var(--line);text-align:left}
+.supp>span:last-child{flex:1;display:flex;justify-content:space-between;gap:12px;font-size:16px}
+.supp b{font-weight:500}.supp .muted{font-size:15px}
+.supp-ck{width:26px;height:26px;box-shadow:inset 0 0 0 1px var(--edge);display:flex;align-items:center;justify-content:center;font-size:14px;flex:none}
+.supp[aria-pressed="true"] .supp-ck{background:var(--ink);color:var(--bg);box-shadow:none}
 .rep-h{font-size:13px}.rep{display:flex;flex-wrap:wrap;gap:6px;max-height:132px;overflow:auto}.rep .chip{min-height:34px;padding:6px 12px;font-size:14px}.rep .chip .muted{font-size:12px}
 .food-text{display:flex;gap:6px}
 .food-text input{flex:1;min-width:0}
