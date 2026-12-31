@@ -30,8 +30,17 @@
   const $r = s => el?.querySelector(s);
 
   const WAIT = [3, 10, 30, 60]; // seconds between tries, longer while nothing comes
+  const pause = s => new Promise(r => setTimeout(r, s * 1000));
   async function loadTracks(run) {
-    const d = await fn('activities', {from: `${YEAR}-01-01`, to: `${YEAR}-12-31`});
+    // Garmin's sign-in can answer 504 for a minute or so, then work again: the list is asked for as patiently as the tracks.
+    let d;
+    for (let i = 0; ; i++) {
+      d = await fn('activities', {from: `${YEAR}-01-01`, to: `${YEAR}-12-31`});
+      if (run !== R.run) return null;
+      if (!['garmin_unavailable', 'unavailable'].includes(d.error) || i >= WAIT.length) break;
+      progress(L('Garmin не отвечает, пробую ещё раз', 'Garmin isn’t answering, trying again'), 0, 0);
+      await pause(WAIT[i]); if (run !== R.run) return null;
+    }
     if (d.error || d.linked === false) throw new Error(d.error || 'garmin_unavailable');
     const acts = pick(d.activities || []), uid = cloud.user.id, key = a => `${uid}:${a.id}`;
     const have = await store('readonly', s => { const o = {result: {}}; for (const a of acts) { const q = s.get(key(a)); q.onsuccess = () => { if (q.result) o.result[a.id] = q.result; }; } return o; }) || {};
@@ -55,7 +64,7 @@
       todo = [...again, ...parts.flat()]; if (!todo.length || run !== R.run) break;
       idle = done > before || !refused ? 0 : idle + 1; if (idle >= WAIT.length) throw new Error('garmin_unavailable');
       if (refused) progress(L('Garmin просит паузу, продолжу сам', 'Garmin asked for a pause, carrying on soon'), done, acts.length);
-      await new Promise(r => setTimeout(r, WAIT[idle] * 1000));
+      await pause(WAIT[idle]);
     }
     return acts.filter(a => have[a.id]?.line).map(a => ({...a, ...have[a.id]}));
   }
@@ -64,9 +73,10 @@
   async function start() {
     const run = ++R.run; stop(); R.film = null; R.file = null; R.stage = 'load'; paint();
     try {
-      await Promise.all([script('film/film.js?v=83', 'TrainFilm'), script('film/jersey.js?v=83', 'TrainJersey')]);
-      if (!R.acts) R.acts = await loadTracks(run);
-      if (run !== R.run) return;
+      await Promise.all([script('film/film.js?v=84', 'TrainFilm'), script('film/jersey.js?v=84', 'TrainJersey')]);
+      const acts = R.acts || await loadTracks(run);
+      if (run !== R.run) return; // closed halfway: only a complete list is kept, or the next film would be made of a part of the year
+      R.acts = acts;
       const has = s => R.acts.some(a => a.sport === s);
       if (!R.sports) R.sports = has('bike') || has('run') ? ['bike', 'run'].filter(has) : ['hike'];
       const film = window.TrainFilm.make({year: YEAR, acts: R.acts, sports: R.sports, style: R.style});
@@ -144,7 +154,7 @@
   /* ---------- the screen ---------- */
   const ICON = {x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>', pause: '<path d="M8 5v14"/><path d="M16 5v14"/>'};
   const ico = (n, s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
-  function progress(label, a, b) { const p = $r('.recap-prog'); if (!p) return; p.hidden = false; p.querySelector('span').textContent = `${label} · ${b === 100 ? a + '%' : `${a} / ${b}`}`; p.querySelector('i').style.width = `${b ? a / b * 100 : 0}%`; }
+  function progress(label, a, b) { const p = $r('.recap-prog'); if (!p) return; p.hidden = false; p.querySelector('span').textContent = b ? `${label} · ${b === 100 ? a + '%' : `${a} / ${b}`}` : label; p.querySelector('i').style.width = `${b ? a / b * 100 : 0}%`; }
   // two colours side by side, then the name
   const swatch = c => `<i style="background:linear-gradient(90deg,${c.map((d, i) => `${d} ${i * 100 / c.length}% ${(i + 1) * 100 / c.length}%`).join(',')})"></i>`;
   const ERR = {key_rejected: ['Garmin не принял ключ. Обнови его в настройках.', 'Garmin rejected the key. Renew it in Settings.'], offline: ['Нет сети.', 'No connection.']};
