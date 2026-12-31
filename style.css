@@ -622,8 +622,8 @@ button.pg-week{width:100%;text-align:left;background:none;padding:2px 0;cursor:p
 .ready-why{margin:6px 0 10px;padding-left:20px;display:flex;flex-direction:column;gap:4px;font-size:15px}
 .ready-btns{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
 .ready-btns .btn{width:auto}
-.tday-sleep .ready{margin-top:12px}
-.tday-sleep .card.ready{margin:14px 0 0}
+.tday-sleep .ready{margin-top:20px}
+.tday-sleep .card.ready{margin:20px 0 0}
 
 /* the year film (recap.js, film/) */
 @font-face{font-family:"Instrument Sans";src:url(film/instrument-sans.woff2) format("woff2");font-weight:500;font-display:swap}

@@ -306,7 +306,8 @@
     const key = ctx.date + ':' + kind, got = F.ai?.[key];
     if (!got && !aiTried.has(key)) { aiTried.add(key); setTimeout(() => aiDay(kind, ctx)); } // once, even if the screen redraws before the call starts
     if (!got) return aiBusy.has(key) ? `<p class="tday-ai muted">${L('Пишу короткий разбор…', 'Writing a short note…')}</p>` : '';
-    return `<p class="tday-ai">${esc(got.text)} <button class="tday-ai-r" data-a="food-ai" data-k="${kind}" aria-label="${L('Обновить', 'Refresh')}">↻</button></p>`;
+    const words = got.text.trim().split(' '), last = words.pop(); // ↻ stays on the line of the last word
+    return `<p class="tday-ai">${esc(words.join(' '))} <span class="tday-ai-end">${esc(last)} <button class="tday-ai-r" data-a="food-ai" data-k="${kind}" aria-label="${L('Обновить', 'Refresh')}">↻</button></span></p>`;
   }
   let lastCtx = {};
   function todayScreen() {
@@ -387,7 +388,7 @@
     h += `<section class="card tday-food"><div class="tday-h"><h2>${L('Еда', 'Food')}</h2></div>`;
     if (T) h += `<div class="mlist">${meter(L('Калории', 'Calories'), E.kcal, T.kcal, 'var(--accent)', '')}${meter(L('Белки', 'Protein'), E.p, T.p, 'var(--bike)', L(' г', ' g'))}</div>`;
     else h += `<p class="hint">${L('Впиши вес на вкладке «Еда» — покажу норму.', 'Add your weight on the Food tab for targets.')}</p>`;
-    if (supps.length) h += `<p class="hint" style="margin:10px 0 0">${L('Добавки', 'Supplements')}: ${suppDone}/${supps.length}${suppDone < supps.length ? ' — ' + esc(supps.filter(x => !d.s?.[x.id]).map(x => x.name).join(', ')) : ' ✓'}</p>`;
+    if (supps.length) h += `<p class="hint tday-supp">${L('Добавки', 'Supplements')}: ${suppDone}/${supps.length}${suppDone < supps.length ? ' — ' + esc(supps.filter(x => !d.s?.[x.id]).map(x => x.name).join(', ')) : ' ✓'}</p>`;
     h += `<button class="btn link" data-a="food-tab" data-v="food">${L('Открыть еду', 'Open food')} ›</button></section>`;
     if (!evening) h += `<p class="hint tday-later">${L('После 21:00 здесь появится итог дня.', 'After 21:00 the day’s result shows up here.')}</p>`;
     return h + '</main>';
@@ -622,16 +623,25 @@
 .fedit-fix{display:flex;gap:8px}.fedit-fix input{flex:1;min-width:0;min-height:44px}
 .flog-empty{display:flex;flex-direction:column;gap:4px;padding:18px 0;border-block:1px solid var(--line)}
 .stats-screen{padding-bottom:60px}
-.today-screen{padding-bottom:120px}.tday-h{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:12px}.tday-h .muted{font-size:15px}
-.card.tday-res{--muted:var(--muted-b);--line:color-mix(in srgb,var(--ink) 16%,transparent);margin-inline:-20px;padding:20px;border:0;background:var(--accent-wash)}.tday-verdict{display:block;font-size:32px;font-weight:500;letter-spacing:-.035em;line-height:1.05;margin:4px 0 12px;text-wrap:balance}
+.today-screen{padding-bottom:120px}
+/* one rhythm for the whole screen: 24 around every section and 16 under its heading. A link is a 44 px target with 11 px of air above and below its words, so what surrounds it is 11 less */
+.today-screen>.card{padding:24px 0}.today-screen>.card.tday-food,.tday-plan{padding-bottom:13px}
+.tday-h{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:16px}.tday-h .muted{font-size:15px}
+.tday-plan .btn.link,.tday-food .btn.link{margin-top:9px;justify-content:flex-start;padding-left:0}
+.tday-plan .hero>:first-child{margin-top:0}.tday-plan .hero>:last-child{margin-bottom:0}.tday-plan .hero.rest{padding-block:24px}
+.tday-ai{font-size:16px;line-height:1.45;margin:0;color:var(--ink)}.tday-ai-end{white-space:nowrap}.tday-ai-r{color:var(--muted);font-size:14px;padding:0 4px;min-height:0}
+.tday-plan .tday-ai{margin-top:20px}.tday-plan .tday-ai+.btn.link{margin-top:5px}
+.today-screen>.card.tday-res{--muted:var(--muted-b);--line:color-mix(in srgb,var(--ink) 16%,transparent);margin-inline:-20px;padding:20px 20px 24px;border:0;background:var(--accent-wash)}.today-screen>.tday-res+.card{border-top:0}
+.tday-verdict{display:block;font-size:32px;font-weight:500;letter-spacing:-.035em;line-height:1.05;margin:12px 0 16px;text-wrap:pretty}.tday-res .tday-ai{margin-bottom:16px}
 .tday-mark{width:24px;height:24px;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}.tday-mark.ok{background:var(--ink);color:var(--bg)}.tday-mark.miss{color:var(--muted)}
-.tday-res .row{gap:10px}.tday-bed{margin:10px 0 0}
-.tday-big{display:flex;align-items:baseline;gap:10px;margin-bottom:16px}.tday-big b{font-size:44px;font-weight:500;letter-spacing:-.04em;line-height:1}
-.tday-stats{display:grid;grid-template-columns:1fr 1fr;column-gap:20px}.tday-stats>div{border-top:1px solid var(--line);padding:12px 0;display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:2px 8px;font-size:14px}.tday-stats>div>span:nth-of-type(2){grid-column:1 / -1}
-.tday-stats b{font-size:22px;font-weight:500;letter-spacing:-.02em}.tday-stats .up{color:var(--accent)}.tday-stats .down{color:var(--warn)}
-.tday-warn{margin:12px 0 0;font-size:14px;color:var(--warn)}.tday-plan .btn.link,.tday-food .btn.link{margin-top:6px;justify-content:flex-start;padding-left:0}
-.tday-later{margin:16px 0}
-.tday-ai{font-size:16px;line-height:1.45;margin:0 0 10px;color:var(--ink)}.tday-ai-r{color:var(--muted);font-size:14px;padding:0 4px;min-height:0}
+.tday-res .row{gap:10px}.tday-bed{margin:16px 0 0}
+.tday-big{display:flex;align-items:baseline;gap:10px;margin-bottom:20px}.tday-big b{font-size:44px;font-weight:500;letter-spacing:-.04em;line-height:1}
+/* label, number, note: always in this order, so a long label or a missing note moves nothing */
+.tday-stats{display:grid;grid-template-columns:1fr 1fr;column-gap:20px;margin-bottom:-12px}.tday-stats>div{border-top:1px solid var(--line);padding:12px 0;display:flex;flex-direction:column;gap:2px;font-size:14px;line-height:1.35}
+.tday-stats b{font-size:26px;font-weight:500;letter-spacing:-.03em;line-height:1.15}.tday-stats .up{color:var(--accent)}.tday-stats .down{color:var(--warn)}
+.tday-warn{margin:20px 0 0;font-size:14px;color:var(--warn)}
+.tday-supp{margin:16px 0 0}
+.tday-later{border-top:1px solid var(--line);padding:20px 0}
 .kpis{display:grid;grid-template-columns:repeat(3,1fr);margin-top:20px;border-top:1px solid var(--line)}
 .kpi{padding:14px 10px 18px 0;display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:1.3;min-width:0}
 .kpi+.kpi{padding-left:12px;border-left:1px solid var(--line)}
