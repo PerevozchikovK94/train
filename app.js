@@ -3928,6 +3928,7 @@ document.addEventListener('click', ev => {
   if (a === 'block-day') { const b = (state.prefs.blocks || []).find(x => x.id === el.dataset.id), d = +el.dataset.d; if (b) { b.days = b.days.includes(d) ? b.days.filter(x => x !== d) : [...b.days, d].sort(); persist(); replanOpen(); render(); } return; }
   if (a === 'zmode') { state.zones = {...(state.zones || {}), mode: el.dataset.m === 'own' ? 'own' : 'auto'}; persist(); render(); return; }
   if (window.TrainFood?.click(a, el)) return;
+  if (window.TrainRecap?.click(a, el)) return;
   if (a === 'push-on') return pushEnable();
   if (a === 'push-off') return pushDisable();
   if (a === 'push-test') return pushTest();
@@ -4009,7 +4010,7 @@ document.addEventListener('click', ev => {
     if (push.on) pushSub().then(sub => sub && pushCall('save', {sub: sub.toJSON(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone, at: push.at || '07:30', lang})).catch(() => {});
     return;
   }
-  if (a === 'sign-out') { cloud.client.auth.signOut(); cloud.user = null; cloud.cals = null; cloud.ai = false; cloud.me = null; cloud.signedFor = null; cloud.signP = null; invites.list = null; render(); return; }
+  if (a === 'sign-out') { window.TrainRecap?.forget(); cloud.client.auth.signOut(); cloud.user = null; cloud.cals = null; cloud.ai = false; cloud.me = null; cloud.signedFor = null; cloud.signP = null; invites.list = null; render(); return; }
   if (a === 'onb-open') return openOnboarding(el.dataset.s);
   if (a === 'onb-go') return onbGo(el.dataset.s);
   if (a === 'onb-mode') { onb.mode = el.dataset.m; return onbGo('account'); }
@@ -4021,7 +4022,7 @@ document.addEventListener('click', ev => {
   if (a === 'health-off') { state.local.health = {on: false}; state.local.acts = null; saveLocal(); loadActs(true); render(); return; }
   if (a === 'invite-new') return loadInvites(true);
   if (a === 'invite-copy') { const url = inviteLink(el.dataset.code); (navigator.share ? navigator.share({title: L('Неделя', 'Week'), text: L('Приглашение в «Неделю»', 'An invite to Week'), url}).catch(() => {}) : navigator.clipboard.writeText(url).then(() => toast(L('Ссылка скопирована', 'Link copied')))); return; }
-  if (a === 'garmin-unlink') { if (!confirm(L('Отвязать Garmin? Ключ общий с «Залом» — там он тоже отвяжется.', 'Unlink Garmin? The key is shared with the gym app — it will be unlinked there too.'))) return; fn('garmin-unlink').then(d => { if (!d.error) { cloud.me = d; state.local.acts = null; saveLocal(); } render(); }); return; }
+  if (a === 'garmin-unlink') { if (!confirm(L('Отвязать Garmin? Ключ общий с «Залом» — там он тоже отвяжется.', 'Unlink Garmin? The key is shared with the gym app — it will be unlinked there too.'))) return; fn('garmin-unlink').then(d => { if (!d.error) { window.TrainRecap?.forget(); cloud.me = d; state.local.acts = null; saveLocal(); } render(); }); return; }
   if (a === 'history') {
     const from = ymd(addDays(new Date(), -365)), to = state.local.acts?.from || todayStr();
     if (to <= from) { toast(L('Год истории уже загружен', 'A year of history is already here')); return; }

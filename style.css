@@ -597,3 +597,36 @@ button.pg-week{width:100%;text-align:left;background:none;padding:2px 0;cursor:p
 .ready-btns .btn{width:auto}
 .tday-sleep .ready{margin-top:12px}
 .tday-sleep .card.ready{margin:12px 0 0;box-shadow:none}
+
+/* the year film (recap.js, film/) */
+@font-face{font-family:"Instrument Sans";src:url(film/instrument-sans.woff2) format("woff2");font-weight:500;font-display:swap}
+.recap-card{display:flex;align-items:center;gap:14px;width:100%;text-align:left}
+.recap-card>svg{flex:none;width:68px;height:auto;border-radius:4px}
+.recap-card>span:nth-of-type(1){flex:1;min-width:0;font-size:15px;line-height:1.35}
+.recap-card b{display:block;font-size:17px;font-weight:600}
+.recap{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;gap:10px;background:var(--bg);padding:calc(8px + env(safe-area-inset-top,0px)) max(20px,env(safe-area-inset-right,0px)) calc(14px + env(safe-area-inset-bottom,0px)) max(20px,env(safe-area-inset-left,0px))}
+.recap>*{width:100%;max-width:480px}
+.recap-top{display:flex;align-items:center;justify-content:space-between;min-height:44px}
+.recap-top .icon-btn{min-width:44px;min-height:44px;margin-right:-11px}
+.recap-view{display:flex;gap:18px}
+.recap-view button{padding:0;min-height:44px;border:0;background:none;color:var(--muted);font:inherit;font-size:19px;font-weight:600;cursor:pointer}
+.recap-view button[aria-pressed="true"]{color:var(--ink)}
+.recap-ways{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.recap-ways button{display:flex;flex-direction:column;gap:6px;min-height:44px;padding:6px 0 2px;border:0;background:none;color:var(--muted);font:inherit;font-size:15px;text-align:left;cursor:pointer}
+.recap-ways button[aria-pressed="true"]{color:var(--ink)}
+.recap-ways i{display:block;height:20px;border-radius:3px;box-shadow:inset 0 0 0 1px rgba(128,128,128,.28)}
+.recap-ways [aria-pressed="true"] i{outline:2px solid var(--ink);outline-offset:2px}
+.recap-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;text-align:center}
+.recap-stage canvas{max-width:100%;max-height:100%;border-radius:6px;box-shadow:0 1px 2px rgba(0,0,0,.12),0 8px 28px rgba(0,0,0,.12);touch-action:manipulation}
+.recap-ph{position:relative;aspect-ratio:9/16;height:100%;max-width:100%;container-type:size;overflow:hidden;background:#1D2A45;color:#16213A;border-radius:6px;box-shadow:0 1px 2px rgba(0,0,0,.12),0 8px 28px rgba(0,0,0,.12);text-align:left}
+.recap-ph b{position:absolute;inset:78.1% 0 0;padding:1cqh 3cqw;background:#B7C6D2;font:500 41cqw/.9 "Instrument Sans",var(--display);letter-spacing:-.03em}
+.recap-prog span{font-size:15px;color:var(--muted);font-variant-numeric:tabular-nums}
+.recap-prog div{height:4px;border-radius:2px;background:var(--fill);margin:8px 0 6px;overflow:hidden}
+.recap-prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s linear}
+.recap-bar{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.recap-bar .icon-btn{min-width:44px;min-height:44px;margin-left:-11px}
+.recap-seek{flex:1;min-width:0;height:32px;accent-color:var(--accent)}
+.recap-save{display:grid;grid-template-columns:1fr auto;gap:10px}
+.recap-save .btn.quiet{padding:0 20px}
+.recap-note{font-size:13px;text-align:center}
+.recap-sports .chip[aria-pressed="false"]{opacity:.5}

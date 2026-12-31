@@ -321,6 +321,7 @@
     const avg = k => { const xs = past.map(x => x[k]).filter(v => v != null); return xs.length >= 3 ? xs.reduce((a, b) => a + b, 0) / xs.length : null; };
     const when = now.toLocaleDateString(L('ru-RU', 'en-GB'), {weekday: 'long', day: 'numeric', month: 'long'});
     let h = `<main class="screen today-screen">${head('today', L('Сегодня', 'Today'), when)}`;
+    h += window.TrainRecap?.todayCard() || '';
     const planned = ss.filter(x => x.status === 'planned' || x.status === 'done'), done = ss.filter(x => x.status === 'done');
     const doneMin = done.reduce((t, x) => t + (x.act?.min ?? x.min), 0), planMin = planned.reduce((t, x) => t + x.min, 0);
     // tomorrow, for tonight's bedtime
@@ -417,7 +418,7 @@
     const prevMin = acts.filter(a => { const d = a.start.slice(0, 10), s = ymd(addDays(parseYmd(todayStr()), -2 * period + 1)), e = ymd(addDays(parseYmd(todayStr()), -period)); return d >= s && d <= e; }).reduce((t, a) => t + a.min, 0);
     const protHit = dayRows.filter(r => r.tg && r.ea.p >= r.tg.p * 0.9).length;
     let h = `<main class="screen stats-screen">${head('stats', L('Анализ', 'Insights'), L(`последние ${period} дней`, `last ${period} days`))}
-      <div class="seg" role="group" style="margin:4px 0 14px">${[7, 30, 90].map(p => `<button data-a="food-period" data-p="${p}" aria-pressed="${period === p}">${p} ${L('дней', 'days')}</button>`).join('')}</div>`;
+      <div class="seg" role="group" style="margin:4px 0 14px">${[7, 30, 90].map(p => `<button data-a="food-period" data-p="${p}" aria-pressed="${period === p}">${p} ${L('дней', 'days')}</button>`).join('')}</div>${window.TrainRecap?.card() || ''}`;
     // KPI row: three stat tiles
     const dWeek = period / 7, delta = prevMin ? Math.round((totMin - prevMin) / prevMin * 100) : null;
     h += `<div class="kpis">
