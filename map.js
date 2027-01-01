@@ -318,7 +318,7 @@
   async function load() {
     stage = 'load';
     try {
-      const [a, w, tt, pp] = await Promise.all([routes(), J('world.json'), J('trains.json'), J('places.json'), window.L?.map ? 0 : tag('script', {src: 'map/leaflet.js?v=91'}), tag('link', {rel: 'stylesheet', href: 'map/leaflet.css?v=91'})]);
+      const [a, w, tt, pp] = await Promise.all([routes(), J('world.json'), J('trains.json'), J('places.json'), window.L?.map ? 0 : tag('script', {src: 'map/leaflet.js?v=92'}), tag('link', {rel: 'stylesheet', href: 'map/leaflet.css?v=92'})]);
       W = w; T = tt; places = pp; for (const c of W.com) c.ll = c.p.map(s => dec(s, 2));
       R = a.map(r => { r.ll = dec(r.line, 2); r.ev = dec(r.el, 1); let d = 0; r.dd = r.ll.map((c, i) => { if (i) d += dist(r.ll[i - 1], c); return d; }); const f = r.km / d; r.dd = r.dd.map(x => x * f); return r; });
       const w0 = weekend().w; if (w0 === 6 || w0 === 0) S.day = w0 ? 'sat' : 'sun'; else if (S.day !== 'sun') S.day = 'sat';
@@ -436,7 +436,8 @@
   }
 
   /* ---------- a trip by the clock: what kind, how long, by train or from the door; then the routes, a screen each ---------- */
-  const DAY = 600, DECK = 10, Q = {kind: 'g', min: 180, way: 'home', dep: 540, ...read('train.trip', {})};
+  const DAY = 960, Q = {kind: 'g', min: 180, way: 'home', len: 'any', dep: 540, ...read('train.trip', {})};
+  const LEN = {any: [0, 1e4], s: [0, 40], m: [40, 70], l: [70, 1e4]}, fits = r => { const [a, b] = LEN[Q.len] || LEN.any; return r.km >= a && r.km < b; };
   const BCN = {'Arc de Triomf': [41.3919, 2.1806], 'Pg. de Gràcia': [41.3921, 2.1653], 'Pl. Catalunya': [41.3856, 2.1687], 'Pl. Espanya': [41.3747, 2.1485]}; // the rest are in world.json
   const spot = n => { const s = W.st.find(x => x.n === n); return s ? [s.la, s.lo] : BCN[n]; };
   let tripEl = null;
@@ -452,15 +453,27 @@
     p.go = at + a; p.out = p.dep ? p.dep[0] - a : at; p.door = p.home + way(r.pb != null ? spot(r.d) : r.ll.at(-1)); p.min = p.door - p.out; return p;
   }
   // Those that fill the time without going over come first. When there are fewer than three, the nearest others are added.
-  function sift(a, min) {
-    const lo = min >= DAY ? 330 : min * .55, hi = min >= DAY ? 780 : min + 10, sc = x => x.m / hi + .6 * x.fresh + (x.want ? .3 : 0) - (x.dark ? .6 : 0) - .5 * (x.shake || 0);
+  function sift(a, min, all) { // all: the length is asked for, so a short day is fine too
+    const lo = all ? 0 : Math.min(min * .55, 240), hi = min >= DAY ? DAY : min + 10, sc = x => x.m / hi + .6 * x.fresh + (x.want ? .3 : 0) - (x.dark ? .6 : 0) - .5 * (x.shake || 0) + .5 * (x.dirt || 0);
     const fit = a.filter(x => x.m >= lo && x.m <= hi).sort((x, y) => sc(y) - sc(x)), long = a.filter(x => x.m > hi).sort((x, y) => x.m - y.m), short = a.filter(x => x.m < lo).sort((x, y) => y.m - x.m);
     if (fit.length > 2) return {fit, more: []}; const more = [...long.filter(x => x.m <= min * 1.4), ...short].slice(0, 5 - fit.length);
     for (const x of long) if (fit.length + more.length < 3 && !more.includes(x)) more.push(x); return {fit, more};
   }
+  // Where a route goes: the comarca of its station, or for a loop from the city the side its farthest point is on (one of eight).
+  function side(r) {
+    if (r.side) return r.side; if (r.s) return r.side = 'c' + r.com[0]; let d = 0, f = r.ll[0]; for (const p of r.ll) { const q = dist(p, r.ll[0]); if (q > d) { d = q; f = p; } }
+    return r.side = 'd' + Math.round(Math.atan2((f[1] - r.ll[0][1]) * .75, f[0] - r.ll[0][0]) / Math.PI * 4);
+  }
+  // Different places first: every next route to a side or from a station already in the list waits a little longer.
+  function mix(fit) {
+    const left = fit.map((x, i) => ({x, v: -i / fit.length * 1.2, a: side(x.r), b: 's' + x.r.s})), n = {}, out = [];
+    while (left.length) { let k = 0, top = -1e9; left.forEach((q, i) => { const v = q.v - .35 * (n[q.a] || 0) - (q.x.r.s ? .25 * (n[q.b] || 0) : 0); if (v > top) { top = v; k = i; } }); const [q] = left.splice(k, 1); n[q.a] = (n[q.a] || 0) + 1; n[q.b] = (n[q.b] || 0) + 1; out.push(q.x); }
+    return out;
+  }
+  const suits = () => { const home = r => r.po == null && r.pb == null; return R.filter(r => (Q.kind === 'a' || r.k === Q.kind) && fits(r) && (Q.way === 'any' || (Q.way === 'home') === home(r))); };
   function found() {
-    const sun = sunset(D().d), home = r => r.po == null && r.pb == null;
-    return sift(R.filter(r => (Q.kind === 'a' || r.k === Q.kind) && (Q.way === 'any' || (Q.way === 'home') === home(r))).map(r => { const p = trek(r); return p && {r, p, m: p.min, fresh: r.neu / r.km, want: want(r), dark: p.fin > sun, shake: shake(r)}; }).filter(Boolean), Q.min);
+    const sun = sunset(D().d), o = sift(suits().map(r => { const p = trek(r); return p && {r, p, m: p.min, fresh: r.neu / r.km, want: want(r), dark: p.fin > sun, shake: shake(r), dirt: r.k === 'g' ? r.un / 100 : 0}; }).filter(Boolean), Q.min, Q.len !== 'any');
+    return {fit: mix(o.fit), more: o.more};
   }
   const tripDays = () => { const w = weekend(), seen = new Set(), late = new Date().getHours() > 18; return [['d0', t('Сегодня', 'Today')], ['d1', t('Завтра', 'Tomorrow')], ['sat', `${t('Сб', 'Sat')} ${w.sat.d.getDate()}`], ['sun', `${t('Вс', 'Sun')} ${w.sun.d.getDate()}`]].filter(([k]) => { const i = w[k].iso, was = seen.has(i); seen.add(i); return !was && !(late && k === 'd0'); }); };
   const earliest = () => { const n = new Date(); return trip.day === 'd0' ? Math.ceil((n.getHours() * 60 + n.getMinutes() + 10) / 15) * 15 : 360; };
@@ -468,22 +481,23 @@
   const cross = () => `<button class="nav-btn icon-btn" data-a="map-trip-x" aria-label="${t('Закрыть', 'Close')}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
   function askHTML() {
     const lab = (n, x) => `<div class="trip-q"><h2>${n}</h2>${x}</div>`, at = Math.max(Q.dep, earliest());
-    return `<div class="trip-top"><span></span>${cross()}</div><div class="trip-body"><h1>${t('Подобрать маршрут', 'Find a ride')}</h1>
+    return `<div class="trip-top"><h1>${t('Подобрать маршрут', 'Find a ride')}</h1>${cross()}</div><div class="trip-body">
       ${lab(t('Когда', 'When'), seg('map-trip-day', tripDays(), trip.day, t('Когда', 'When')))}
       ${lab(t('Маршрут', 'Route'), seg('map-trip-kind', [['g', t('Гравий', 'Gravel')], ['r', t('Шоссе', 'Road')], ['a', t('Любой', 'Either')]], Q.kind, t('Маршрут', 'Route')))}
-      ${lab(t('Сколько есть времени', 'Time you have'), `<div class="trip-min" role="group" aria-label="${t('Сколько есть времени', 'Time you have')}">${[120, 180, 240, 300, 360, DAY].map(m => `<button class="chip" data-a="map-trip-min" data-v="${m}" aria-pressed="${Q.min === m}">${cap(hrs(m))}</button>`).join('')}</div>`)}
+      ${lab(t('Сколько есть времени', 'Time you have'), `<div class="trip-min" role="group" aria-label="${t('Сколько есть времени', 'Time you have')}">${[120, 180, 240, 300, 360, 480, 600, DAY].map(m => `<button class="chip" data-a="map-trip-min" data-v="${m}" aria-pressed="${Q.min === m}">${m < DAY ? hrs(m) : t('День', 'Day')}</button>`).join('')}</div>`)}
+      ${lab(t('Длина, км', 'Length, km'), seg('map-trip-len', [['any', t('Любая', 'Any')], ['s', t('до 40', 'to 40')], ['m', '40–70'], ['l', '70+']], Q.len, t('Длина, км', 'Length, km')))}
       ${lab(t('Как едем', 'Getting there'), seg('map-trip-way', ways(), Q.way, t('Как едем', 'Getting there')))}
       <label class="trip-q trip-dep"><h2>${t('Выезд из дома в', 'Leaving home at')} <b class="num" id="tripDep">${hm(at)}</b></h2><input type="range" data-map="dep" min="${Math.min(1200, earliest())}" max="1200" step="15" value="${at}"></label></div>
       <div class="trip-foot"><p class="hint" id="tripHint" role="status"></p><button class="btn primary" id="tripShow" data-a="map-trip-show"></button></div>`;
   }
   function answer() { // how many routes there are for the answers so far
-    trip.dep = Math.max(Q.dep, earliest()); const {fit, more} = found(), n = Math.min(DECK, fit.length) + more.length, over = more.filter(x => x.m > Q.min + 10), b = $('#tripShow'); if (!b) return;
+    trip.dep = Math.max(Q.dep, earliest()); const {fit, more} = found(), n = fit.length + more.length, over = more.filter(x => x.m > Q.min + 10), b = $('#tripShow'); if (!b) return;
     b.disabled = !n; b.textContent = n ? t(`Показать ${n} ${pl(n, 'маршрут', 'маршрута', 'маршрутов')}`, `Show ${n} ${n === 1 ? 'route' : 'routes'}`) : t('Маршрутов нет', 'No routes');
-    $('#tripHint').textContent = !n ? t('На это время поездов туда и обратно уже нет. Выезжай раньше.', 'No trains there and back at this time. Leave earlier.')
-      : fit.length > DECK ? t(`Подходит ${fit.length}, покажу ${DECK} лучших.`, `${fit.length} fit, showing the best ${DECK}.`)
+    $('#tripHint').textContent = !suits().length ? t('Таких маршрутов нет. Поменяй длину.', 'No such routes. Try another length.') : !n ? t('На это время поездов туда и обратно уже нет. Выезжай раньше.', 'No trains there and back at this time. Leave earlier.')
+      : fit.length > 10 ? t('Сначала лучшие из разных мест.', 'The best of different places come first.')
       : !fit.length ? over.length ? t(`За это время не успеть. Самый короткий займёт ${dur(Math.min(...over.map(x => x.m)))}.`, `Not enough time. The shortest takes ${dur(Math.min(...over.map(x => x.m)))}.`) : t(`Все короче. Самый длинный займёт ${dur(Math.max(...more.map(x => x.m)))}.`, `All are shorter. The longest takes ${dur(Math.max(...more.map(x => x.m)))}.`)
       : over.length ? t(`${pl(fit.length, 'Уложится', 'Уложатся', 'Уложатся')} ${fit.length}, ещё ${over.length} дольше.`, `${fit.length} ${fit.length === 1 ? 'fits' : 'fit'}, ${over.length} more ${over.length === 1 ? 'takes' : 'take'} longer.`) : t('Время считаю от двери до двери.', 'Time is counted door to door.');
-    return [...fit.slice(0, DECK), ...more];
+    return [...fit, ...more];
   }
   function cardHTML({r, p}, i) {
     const sun = sunset(D().d), over = Q.min < DAY && p.min > Q.min + 10 ? p.min - Q.min : 0, w = D().d.getDay(), rush = (a, x, y) => a && a[0] >= x && a[0] < y, warn = [];
@@ -497,8 +511,8 @@
   }
   function deckHTML() {
     const go = (v, n, i) => `<button class="nav-btn icon-btn trip-arrow" data-a="map-trip-go" data-v="${v}" aria-label="${n}">${icon(i, 24)}</button>`;
-    return `<div class="trip-top"><button class="nav-btn trip-back" data-a="map-trip-ask">${icon('left')}<span>${[tripDays().find(d => w1(d[0]))?.[1] || dmy(D().d), hrs(Q.min), ways().find(x => x[0] === Q.way)[1].toLowerCase()].join(', ')}</span></button>${go(-1, t('Предыдущий', 'Previous'), 'left')}<span class="num muted" id="tripN" role="status"></span>${go(1, t('Следующий', 'Next'), 'right')}${cross()}</div>
-      <div class="trip-bar" aria-hidden="true">${trip.list.map(() => '<i></i>').join('')}</div><div class="trip-deck" id="tripDeck" tabindex="0" aria-label="${t('Маршруты, листай вбок', 'Routes, swipe sideways')}">${trip.list.map(cardHTML).join('')}</div>`;
+    return `<div class="trip-top"><button class="nav-btn trip-back" data-a="map-trip-ask">${icon('left')}<span>${[tripDays().find(d => w1(d[0]))?.[1] || dmy(D().d), hrs(Q.min), ...(Q.len === 'any' ? [] : [{s: t('до 40 км', 'to 40 km'), m: `40–70 ${KM()}`, l: `70+ ${KM()}`}[Q.len]]), ways().find(x => x[0] === Q.way)[1].toLowerCase()].join(', ')}</span></button>${go(-1, t('Предыдущий', 'Previous'), 'left')}<span class="num muted" id="tripN" role="status"></span>${go(1, t('Следующий', 'Next'), 'right')}${cross()}</div>
+      <div class="trip-bar" aria-hidden="true">${trip.list.slice(0, 12).map(() => '<i></i>').join('')}</div><div class="trip-deck" id="tripDeck" tabindex="0" aria-label="${t('Маршруты, листай вбок', 'Routes, swipe sideways')}">${trip.list.map(cardHTML).join('')}</div>`;
   }
   const w1 = k => weekend()[k].iso === D().iso;
   // A still picture of a route: the same tiles and colours as the live map, without the library, so that a swipe stays light.
@@ -521,8 +535,9 @@
   }
   function turned() { // the card in view: its number, the strip, and the pictures of it and its neighbours
     const n = trip.list.length, e = [...tripEl.querySelectorAll('.trip-map')]; $('#tripN').textContent = t(`${trip.i + 1} из ${n}`, `${trip.i + 1} of ${n}`);
-    tripEl.querySelectorAll('.trip-bar i').forEach((x, i) => x.classList.toggle('on', i === trip.i)); tripEl.querySelectorAll('.trip-arrow').forEach((x, i) => { x.disabled = i ? trip.i > n - 2 : !trip.i; });
+    const bar = [...tripEl.querySelectorAll('.trip-bar i')], on = Math.floor(trip.i * bar.length / n); bar.forEach((x, i) => x.classList.toggle('on', i === on)); tripEl.querySelectorAll('.trip-arrow').forEach((x, i) => { x.disabled = i ? trip.i > n - 2 : !trip.i; });
     for (const i of [trip.i, trip.i + 1, trip.i - 1]) if (e[i]) still(e[i], trip.list[i].r);
+    e.forEach((x, i) => { if (x.dataset.k && Math.abs(i - trip.i) > 4) { x.textContent = ''; delete x.dataset.k; } }); // a long list must not fill the phone's memory
   }
   function tripDraw() {
     if (trip.step === 'ask') { tripEl.innerHTML = askHTML(); answer(); return; }
@@ -591,6 +606,6 @@
   document.addEventListener('change', e => { const k = e.target.dataset?.map; if (k !== 'far' && k !== 'sort') return; S[k] = e.target.value; keep(); $('#mapList').innerHTML = listHTML(); V?.paint(); });
   // Signing out: nothing of the person stays on the map (the tracks themselves are cleared with the year film's).
   function forget() { if (trip) tripLeave(); rides = []; days = []; opened = null; ridesNote = ''; try { localStorage.removeItem('train.map.open'); } catch {} if (stage === 'ready') rebuild(); }
-  window.TrainMap = {on, screen, mount, click, forget, test: {dec, grid, sunset, soil, shake, worth, viaText, get S() { return S; }, get R() { return R; }, get W() { return W; }, get T() { return T; }, get V() { return V; }, get sel() { return sel; }, get opened() { return opened; }, get rides() { return rides; }, get live() { return live; }, plan, rows, pk, state, loadRides, loadTrains, openRoute, rebuild, sift, trek, findBase, get trip() { return trip; }, get Q() { return Q; }, get base() { return base; }, set base(v) { base = v; }}};
+  window.TrainMap = {on, screen, mount, click, forget, test: {dec, grid, mix, sunset, soil, shake, worth, viaText, get S() { return S; }, get R() { return R; }, get W() { return W; }, get T() { return T; }, get V() { return V; }, get sel() { return sel; }, get opened() { return opened; }, get rides() { return rides; }, get live() { return live; }, plan, rows, pk, state, loadRides, loadTrains, openRoute, rebuild, sift, trek, findBase, get trip() { return trip; }, get Q() { return Q; }, get base() { return base; }, set base(v) { base = v; }}};
   if (on() && A.view.v === 'map') A.render();
 })();

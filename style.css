@@ -722,8 +722,8 @@ a.nudge{text-decoration:none}.map-src{margin-top:28px}.map-src>summary{min-heigh
 .trip-back{min-height:44px;margin-left:-6px}.trip-back svg{flex:none}.trip-back span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .trip-arrow{display:none}.trip-arrow:disabled{opacity:.3;cursor:default}
 .trip-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px max(20px,env(safe-area-inset-right,0px)) 12px max(20px,env(safe-area-inset-left,0px))}
-.trip-q{display:block;padding-top:24px}.trip-q h2{font-size:17px;letter-spacing:-.01em}.trip-q .seg{margin:10px 0 0}
-.trip-min{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}.trip-min .chip{padding-inline:4px}
+.trip-top h1{font-size:22px;line-height:1.2;letter-spacing:-.02em;margin:0}.trip-q{display:block;padding-top:24px}.trip-body>.trip-q:first-child{padding-top:8px}.trip-q h2{font-size:17px;letter-spacing:-.01em}.trip-q .seg{margin:10px 0 0}
+.trip-min{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}.trip-min .chip{padding-inline:2px}
 .trip-dep input{display:block;width:100%;height:44px;margin-top:4px;accent-color:var(--ink)}
 .trip-foot{padding:10px max(20px,env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) max(20px,env(safe-area-inset-left,0px));border-top:1px solid var(--line)}
 .trip-foot .hint{min-height:21px;padding-bottom:10px}.trip-foot .btn:disabled{opacity:.4;cursor:default}
