@@ -215,8 +215,8 @@
   // The sections as words at the top, for the person the add-on is on for.
   function tabs(cur) {
     if (!on()) return '';
-    const T = [['today', L('Сегодня', 'Today')], ['week', L('Неделя', 'Week')], ['food', L('Еда', 'Food')], ['stats', L('Анализ', 'Insights')]];
-    return `<div class="tabs3" role="tablist">${T.map(([v, n]) => `<button role="tab" data-a="food-tab" data-v="${v}" aria-selected="${cur === v}">${n}</button>`).join('')}</div>`;
+    const T = [['today', L('Сегодня', 'Today')], ['week', L('Неделя', 'Week')], ['food', L('Еда', 'Food')], ['stats', L('Анализ', 'Insights')], ...(window.TrainMap?.on() ? [['map', L('Карта', 'Map')]] : [])];
+    return `<div class="tabs3${T.length > 4 ? ' five' : ''}" role="tablist">${T.map(([v, n]) => `<button role="tab" data-a="food-tab" data-v="${v}" aria-selected="${cur === v}">${n}</button>`).join('')}</div>`;
   }
   // On the Week tab: two lines — calories and protein against the day's target; a tap opens Food.
   function weekRow(wk, week, ti) {
@@ -495,7 +495,7 @@
     if (a === 'food-p') { day(curDay()).p.push(+el.dataset.g); save(); return true; }
     if (a === 'food-p-undo') { day(curDay()).p.pop(); save(); return true; }
     if (a === 'food-s') { const d = day(curDay()), id = el.dataset.id; if (d.s[id]) delete d.s[id]; else d.s[id] = true; save(); return true; }
-    if (a === 'food-tab') { TrainApp.view.v = ['today', 'food', 'stats'].includes(el.dataset.v) ? el.dataset.v : 'week'; vd = null; pick = null; render(); fabRender(); window.scrollTo(0, 0); return true; }
+    if (a === 'food-tab') { TrainApp.view.v = ['today', 'food', 'stats', 'map'].includes(el.dataset.v) ? el.dataset.v : 'week'; vd = null; pick = null; render(); fabRender(); window.scrollTo(0, 0); return true; }
     if (a === 'food-goto') { vd = el.dataset.d === todayStr() ? null : el.dataset.d; render(); return true; }
     if (a === 'food-period') { period = +el.dataset.p; pick = null; render(); return true; }
     if (a === 'food-pick') { pick = pick === el.dataset.k ? null : el.dataset.k; render(); return true; }
@@ -574,6 +574,7 @@
 .tabs3{display:flex;gap:clamp(12px,3.8vw,18px);flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
 .tabs3 button{flex:none;min-height:44px;font-size:clamp(17px,4.9vw,20px);font-weight:500;letter-spacing:-.025em;color:var(--muted);white-space:nowrap}
 .tabs3 button[aria-selected="true"]{color:var(--ink)}
+.tabs3.five{gap:clamp(8px,2.9vw,18px)}.tabs3.five button{font-size:clamp(14.5px,4.1vw,20px)}
 .card.fh{--muted:var(--muted-b);--blk:var(--stone);margin-inline:-20px;padding:20px 20px 18px;border:0;background:var(--stone)}
 .fh-num{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;font-size:16px}
 .fh-num b{font-size:clamp(56px,17.5vw,76px);font-weight:500;letter-spacing:-.05em;line-height:.95}
@@ -726,7 +727,7 @@
     return [...by.values()].sort((a, b) => b.n - a.n || b.m.at - a.m.at).slice(0, n).map(x => x.m);
   }
   function fabRender() {
-    fab.hidden = !on() || !!document.querySelector('.settings') || TrainApp.view.v === 'stats';
+    fab.hidden = !on() || !!document.querySelector('.settings') || ['stats', 'map'].includes(TrainApp.view.v);
     fab.classList.toggle('low', !!$('#cmd')?.hidden);
     const rep = fabOpen ? frequent(6) : [];
     fab.classList.toggle('open', fabOpen);
@@ -749,7 +750,7 @@
   setInterval(() => {
     if (!pulled && cloud.user && cloud.me) pull();
     if (on() !== wasOn) { wasOn = on(); if (wasOn && !opened && TrainApp.view.v === 'week') { TrainApp.view.v = 'today'; TrainApp.loadWellness?.(); } opened = true; render(); }
-    const want = on() && !document.querySelector('.settings') && TrainApp.view.v !== 'stats'; if (fab.hidden === want) fabRender();
+    const want = on() && !document.querySelector('.settings') && !['stats', 'map'].includes(TrainApp.view.v); if (fab.hidden === want) fabRender();
   }, 400);
   window.TrainFood = {weekRow, screen, tabs, settings, workoutFuel, briefLine, click, change, fabRender, get data() { return F; }, estimate, fixMeal, targets}; // the last three for tests
   render();

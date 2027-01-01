@@ -2941,13 +2941,14 @@ function toast(msg) { const el = $('#toast'); el.textContent = msg; el.hidden = 
 
 function render() {
   const app = $('#app');
-  app.innerHTML = ['today', 'food', 'stats'].includes(view.v) && window.TrainFood ? window.TrainFood.screen(view.v) : view.v === 'settings' ? settingsHTML() : view.v === 'program' ? programHTML() : weekHTML();
+  app.innerHTML = ['today', 'food', 'stats'].includes(view.v) && window.TrainFood ? window.TrainFood.screen(view.v) : view.v === 'map' && window.TrainMap?.on() ? window.TrainMap.screen() : view.v === 'settings' ? settingsHTML() : view.v === 'program' ? programHTML() : weekHTML();
   // With the assistant the command bar goes: the chat button (bottom left) takes requests and plan changes alike.
   $('#cmd').hidden = view.v !== 'week' || !!cloud.ai;
   chatFabRender();
   $('#cmdInput').placeholder = cloud.ai ? L('Что поменялось — или спроси', 'What changed — or ask') : L('Что поменялось? «перенеси бег на чт»', 'What changed? “move run to Thu”');
   renderChips();
   document.documentElement.lang = lang;
+  if (view.v === 'map') window.TrainMap?.mount();
 }
 function chatFabRender() {
   let b = document.getElementById('chatFab');
@@ -3931,6 +3932,7 @@ document.addEventListener('click', ev => {
   if (a === 'zmode') { state.zones = {...(state.zones || {}), mode: el.dataset.m === 'own' ? 'own' : 'auto'}; persist(); render(); return; }
   if (window.TrainFood?.click(a, el)) return;
   if (window.TrainRecap?.click(a, el)) return;
+  if (window.TrainMap?.click(a, el)) return;
   if (a === 'push-on') return pushEnable();
   if (a === 'push-off') return pushDisable();
   if (a === 'push-test') return pushTest();
@@ -4012,7 +4014,7 @@ document.addEventListener('click', ev => {
     if (push.on) pushSub().then(sub => sub && pushCall('save', {sub: sub.toJSON(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone, at: push.at || '07:30', lang})).catch(() => {});
     return;
   }
-  if (a === 'sign-out') { window.TrainRecap?.forget(); cloud.client.auth.signOut(); cloud.user = null; cloud.cals = null; cloud.ai = false; cloud.me = null; cloud.signedFor = null; cloud.signP = null; invites.list = null; render(); return; }
+  if (a === 'sign-out') { window.TrainRecap?.forget(); window.TrainMap?.forget(); cloud.client.auth.signOut(); cloud.user = null; cloud.cals = null; cloud.ai = false; cloud.me = null; cloud.signedFor = null; cloud.signP = null; invites.list = null; render(); return; }
   if (a === 'onb-open') return openOnboarding(el.dataset.s);
   if (a === 'onb-go') return onbGo(el.dataset.s);
   if (a === 'onb-mode') { onb.mode = el.dataset.m; return onbGo('account'); }
@@ -4155,7 +4157,7 @@ document.addEventListener('pointerdown', ev => { if (ev.target.closest('.chip'))
 
 // Debug hook for local testing (busy/acts injection); harmless in production.
 // What add-ons (food.js) may use; nothing else in the app depends on them.
-window.TrainApp = {hrText, sDetail, loadWellness, readyHTML, get wellness() { return state.local.wellness; }, L, esc, kName, KINDS, fDur, fHours, effective, todayStr, DAYS, render, $, cloud, toast, icon, view, ymd, parseYmd, mondayOf, addDays, SPORTS, trainingSport, actSport, lang: () => lang, get state() { return state; }};
+window.TrainApp = {hrText, sDetail, loadWellness, readyHTML, get wellness() { return state.local.wellness; }, L, esc, kName, KINDS, fDur, fHours, effective, todayStr, DAYS, render, $, cloud, toast, icon, view, ymd, parseYmd, mondayOf, addDays, SPORTS, trainingSport, actSport, lang: () => lang, persist, get state() { return state; }};
 window.trainDebug = {setGymMin, gymMinFor, gymLenHTML, sessionSheet, readiness, readyAdvice, readyEase, readyMove, weekMoves, drillsFor, drillSheet, get state() { return state; }, strengthPlan, strengthCtx, strSheet, strSwap, applyProposal, setsHTML, chatRender, acceptPlan, pausePlan, resumePlan, tlSave, tlClamp, adoptLang, get lang() { return lang; }, varySessions, ensureWeek, place, guard, balanceLines, tripKind, run, get cloud() { return cloud; }, push, briefs, contribution, hrAuto, thrAuto, ftpAuto, effThr, effFtp, hrWords, trainStatus, breakOf, synced, openChat, chatContext, chatState: chat, fileChat, chatSheetHTML, openWizard, openOnboarding, onb, onbGo, hrTargets, hrText, wiz, rulesPlan, projectOutlook, outlookWeek, buildPlan, applyWeekPlan, makeWeekly, maybeWeekly, weeklyDue, planContext, proposalSheet, view, run, parse, onBusy, matchActs, render, persist, place, setBusy(wk, events) { state.local.busy[wk] = {at: Date.now(), events}; saveLocal(); onBusy(wk); }, setActs(list) { state.local.acts = {at: Date.now(), list, linked: true}; saveLocal(); for (const wk of Object.keys(state.weeks)) { const week = state.weeks[wk], before = snapshot(week), lines = matchActs(wk, week); if (lines.length) commit(wk, week, before, 'Garmin', lines); } render(); }};
 
 // Back from Oura's consent screen: #oura=ok or #oura=<reason>.
