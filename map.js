@@ -142,13 +142,15 @@
   }
   const rows = (i, day = S.day) => i == null ? null : live.days?.[D(day).iso]?.rows[pk(i)] || packedRows(i, day);
   const exact = () => T.pairs.every((p, i) => T.days[D().k]?.[i] != null);
-  // Renfe turns away whoever asks too much, so the whole day (some 70 pages) is read only by the button. By itself the app
-  // asks for the notices once an hour and for the two directions of an opened route.
+  // Renfe turns away whoever asks too much, so the whole day is read only by the button, and only for the routes of the shown
+  // kind (gravel or road), at most 90 directions. By itself the app asks for the notices once an hour and for the two
+  // directions of an opened route.
   let quietTill = 0, checkFail = false;
   const checked = (k, day = S.day) => live.days?.[D(day).iso]?.ok?.[k] || 0, legs = r => [r.po, r.pb].filter(i => i != null && !T.pairs[i].f);
   async function loadTrains(loud, r) {
     if (trainsBusy || !T || !cloud.user) return; const day = S.day, {iso} = D(day);
-    const ps = T.pairs.map((p, i) => ({...p, i})).filter(p => !p.f && p.a && p.b && (loud || r && Date.now() > quietTill && legs(r).includes(p.i) && Date.now() - checked(pk(p.i)) > 432e5));
+    const kd = S.kind === 'r' ? 'r' : 'g', shown = new Set(loud ? R.filter(x => x.k === kd).flatMap(legs) : []), last = p => checked(pk(p.i));
+    const ps = T.pairs.map((p, i) => ({...p, i})).filter(p => !p.f && p.a && p.b && (shown.has(p.i) || r && Date.now() > quietTill && legs(r).includes(p.i) && Date.now() - checked(pk(p.i)) > 432e5)).sort((x, y) => last(x) - last(y)).slice(0, 90);
     if (!ps.length && Date.now() - (live.noticed || 0) < 36e5) return;
     trainsBusy = loud ? 'all' : 'some'; trainsNote = ''; checkFail = false; trainsRow();
     const a = await fn('train-trains', {action: 'timetable', date: iso, pairs: ps.map(p => ({k: pk(p.i), a: p.a, b: p.b, r: p.r || 0, c: p.c ? 1 : 0}))});
@@ -161,7 +163,7 @@
         ok[k] = Date.now(); out[k] = L0.map(x => x[2] ? x : [x[0], x[1], old.find(y => y[0] === x[0] || y[1] === x[1])?.[2] || p.l.find(l => /^R1\d/.test(l)) || 'Regional']);
       }
       const today = A.todayStr(), was = live.days?.[iso] || {};
-      live = {...live, days: {...Object.fromEntries(Object.entries(live.days || {}).filter(([d]) => d >= today)), [iso]: {at: loud ? a.at : was.at, rows: {...was.rows, ...out}, ok: {...was.ok, ...ok}}}};
+      live = {...live, days: {...Object.fromEntries(Object.entries(live.days || {}).filter(([d]) => d >= today)), [iso]: {seen: loud ? {...was.seen, [kd]: a.at} : was.seen, rows: {...was.rows, ...out}, ok: {...was.ok, ...ok}}}};
       if (kept && loud) trainsNote = t(`Направлений без ответа: ${kept}, для них прежнее расписание`, `Directions with no answer: ${kept}, the earlier timetable stays`); checkFail = !!kept && !loud;
     } else {
       if (a.error === 'renfe_refused') quietTill = Date.now() + 18e5;
@@ -211,7 +213,7 @@
   }
   function shown() { // the loops from town lie on top of each other, so the overview has them only by the filter
     const k = S.kind === 'r' ? 'r' : 'g', a = R.filter(r => r.k === k && (S.far === '0' ? r.po == null : !r.id.startsWith('c-') && med(r) <= +S.far) && (!station || r.s === station) && (S.st === 'all' || (S.st === 'want' ? want(r) : S.st === 'new' ? state(r) !== 'been' : state(r) === 'been')));
-    const key = {near: r => med(r) * 1000 + r.km, neu: r => -r.neu, home: r => plan(r)?.home ?? 9999, short: r => r.km, dirt: r => -r.un, flat: shake}[S.sort] || (r => med(r));
+    const key = {near: r => med(r) * 1000 + r.km, neu: r => -r.neu, home: r => plan(r)?.home ?? 9999, short: r => r.km, long: r => -r.km, dirt: r => -r.un, flat: shake}[S.sort] || (r => med(r));
     return a.map(r => [key(r), r]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
   }
 
@@ -226,7 +228,7 @@
     return i('var(--map-done)', t('открыто', 'ridden')) + (sel?.k === 'g' ? i('var(--map-new)', t('грунт', 'gravel')) + i('var(--map-road)', t('асфальт', 'paved')) : S.kind === 'x' && !sel ? '' : i('var(--map-new)', t('новое', 'new'))) + near;
   }
   function trainsStatus() {
-    const at = live.days?.[D().iso]?.at;
+    const at = live.days?.[D().iso]?.seen?.[S.kind === 'r' ? 'r' : 'g'];
     return trainsBusy === 'all' ? t('Спрашиваю Renfe, подожди немного…', 'Asking Renfe, one moment…') : trainsNote || (at ? t(`Обновлены ${clock(at)}`, `Updated ${clock(at)}`) : packedNote());
   }
   const trainsHTML = () => {
@@ -253,7 +255,7 @@
         <label>${t('На станции в', 'At the station at')} <b class="num" id="mapGo">${hm(S.go)}</b><input type="range" data-map="go" min="390" max="720" step="15" value="${S.go}"></label></div>
       <div class="chips-row wrap" role="group" aria-label="${t('Где были', 'Where ridden')}">${[['all', t('Все', 'All')], ['new', t('Не были', 'New')], ['been', t('Были', 'Ridden')], ['want', t('Хотим', 'Wish list')]].map(([v, x]) => `<button class="chip" data-a="map-st" data-v="${v}" aria-pressed="${S.st === v}">${x}</button>`).join('')}</div>
       <div class="pair map-pair"><label class="field">${t('Дорога до старта', 'Travel time')}<select data-map="far">${[['999', t('Любая', 'Any')], ['0', t('Старт в городе', 'Starts in town')], ['35', t('До 35 минут', 'Up to 35 min')], ['60', t('До часа', 'Up to an hour')], ['90', t('До 1:30', 'Up to 1:30')]].map(x => opt(...x, S.far)).join('')}</select></label>
-        <label class="field">${t('Сначала', 'First')}<select data-map="sort">${[['near', t('Ближние', 'Nearest')], ['neu', t('Больше новых дорог', 'Most new roads')], ['home', t('Рано дома', 'Home early')], ['short', t('Короткие', 'Shortest')], ['dirt', t('Больше грунта', 'Most gravel')], ...(S.kind === 'g' ? [['flat', t('Ровный грунт', 'Smooth gravel')]] : [])].map(x => opt(...x, S.sort)).join('')}</select></label></div>
+        <label class="field">${t('Сначала', 'First')}<select data-map="sort">${[['near', t('Ближние', 'Nearest')], ['neu', t('Больше новых дорог', 'Most new roads')], ['home', t('Рано дома', 'Home early')], ['short', t('Короткие', 'Shortest')], ['long', t('Длинные', 'Longest')], ['dirt', t('Больше грунта', 'Most gravel')], ...(S.kind === 'g' ? [['flat', t('Ровный грунт', 'Smooth gravel')]] : [])].map(x => opt(...x, S.sort)).join('')}</select></label></div>
       <div class="list" id="mapTrains">${trainsHTML()}</div><div id="mapList">${listHTML()}</div>${source()}</div></div>`;
   }
   const source = () => `<details class="set-more map-src"><summary>${t('Откуда данные и что проверить', 'Where this comes from')}</summary><p class="hint">${t('Маршруты построены по готовым: популярным у других велосипедистов или официально размеченным. На странице маршрута есть ссылка на исходный. Подъезд от станции или метро достроен по OpenStreetMap и вживую не проверен: перед выездом пролистай GPX. Твои поездки берутся из Garmin и остаются на этом устройстве. По ним же приложение понимает, откуда ты обычно выезжаешь, и считает дорогу до старта. Дорога считается открытой, если трек прошёл в пределах 100 метров. Грунтовые дороги взяты в 12 км от станций, их качество в карте часто не указано.', 'Routes follow ready-made ones, popular with other riders or officially signed; each page links to the original. The way from the station or the metro is added on OpenStreetMap and not ridden yet: look through the GPX before you go. Your rides come from Garmin and stay on this device. They also tell the app where you usually set out from, to count the way to the start. A road counts as ridden when a track passed within 100 metres. Gravel roads are taken within 12 km of the stations; their state is often unknown.')}</p><p class="hint">${t('Поезда берутся из расписания Renfe. Два поезда маршрута сверяются, когда ты его открываешь, все сразу обновляет кнопка. FGC загружен на весь 2027 год. Велосипед в поездах бесплатный, но в полный могут не пустить. В автобус вместо R3 берут до пяти велосипедов.', 'Trains come from Renfe’s timetable; the two trains of a route are checked when you open it, all of them by the button. FGC is loaded for all of 2027. Bikes travel free, but a full train may refuse one. The R3 replacement bus takes up to five bikes.')}</p><p class="hint">${t('Время в седле: на гравии 21 км/ч по ровному и час на каждые 2500 м набора, на шоссе 27,5 км/ч и час на 2200 м. На остановки добавлена треть, а на маршрутах без поезда 15%.', 'Riding time: gravel at 21 km/h on the flat plus an hour per 2,500 m of climbing, road at 27.5 km/h plus an hour per 2,200 m. A third more is added for stops, 15% on routes without a train.')}</p></details>`;
@@ -303,9 +305,10 @@
   /* ---------- loading ---------- */
   const J = f => fetch('map/' + f).then(r => { if (!r.ok) throw new Error(f); return r.json(); });
   const tag = (el, at) => new Promise((ok, no) => { const e = Object.assign(document.createElement(el), at); e.onload = ok; e.onerror = () => { e.remove(); no(new Error('offline')); }; el === 'link' ? document.head.prepend(e) : document.head.appendChild(e); }); // the library's styles go before ours
-  // The routes come from the database; a copy stays on the device for a day without a network.
+  // The routes come from the database; a copy stays on the device for a day without a network. A set that needs new stations
+  // goes under the other name (routes, routes2), so that an app not yet updated keeps the set its timetable knows.
   async function routes() {
-    const key = `${cloud.user?.id}:map-routes`, old = await store('readonly', s => s.get(key)), q = c => cloud.client.from('training_map').select(c).eq('name', 'routes').abortSignal(AbortSignal.timeout(old ? 5000 : 30000)).single();
+    const key = `${cloud.user?.id}:map-routes`, old = await store('readonly', s => s.get(key)), q = c => cloud.client.from('training_map').select(c).eq('name', 'routes2').abortSignal(AbortSignal.timeout(old ? 5000 : 30000)).single();
     try {
       if (old) { const {data} = await q('updated_at'); if (!data || data.updated_at === old.at) return old.list; }
       const {data, error} = await q('data,updated_at'); if (error || !data?.data?.length) throw error || new Error('no routes');
@@ -315,7 +318,7 @@
   async function load() {
     stage = 'load';
     try {
-      const [a, w, tt, pp] = await Promise.all([routes(), J('world.json'), J('trains.json'), J('places.json'), window.L?.map ? 0 : tag('script', {src: 'map/leaflet.js?v=90'}), tag('link', {rel: 'stylesheet', href: 'map/leaflet.css?v=90'})]);
+      const [a, w, tt, pp] = await Promise.all([routes(), J('world.json'), J('trains.json'), J('places.json'), window.L?.map ? 0 : tag('script', {src: 'map/leaflet.js?v=91'}), tag('link', {rel: 'stylesheet', href: 'map/leaflet.css?v=91'})]);
       W = w; T = tt; places = pp; for (const c of W.com) c.ll = c.p.map(s => dec(s, 2));
       R = a.map(r => { r.ll = dec(r.line, 2); r.ev = dec(r.el, 1); let d = 0; r.dd = r.ll.map((c, i) => { if (i) d += dist(r.ll[i - 1], c); return d; }); const f = r.km / d; r.dd = r.dd.map(x => x * f); return r; });
       const w0 = weekend().w; if (w0 === 6 || w0 === 0) S.day = w0 ? 'sat' : 'sun'; else if (S.day !== 'sun') S.day = 'sat';
@@ -341,7 +344,7 @@
     const L = window.L, node = document.createElement('div'); node.className = 'map-node'; node.style.cssText = 'position:absolute;inset:0'; ($('#mapSlot') || document.body).appendChild(node);
     const map = L.map(node, {zoomControl: false, fadeAnimation: false, minZoom: 7.5, maxZoom: 15, zoomSnap: .5, maxBounds: [[40.5, -.1], [42.8, 3.6]]}).setView([41.6, 2.05], 8.5);
     L.control.zoom({position: 'topright', zoomInTitle: t('Ближе', 'Zoom in'), zoomOutTitle: t('Дальше', 'Zoom out')}).addTo(map); map.attributionControl.setPrefix('').addAttribution('© OpenStreetMap, OpenMapTiles, OpenFreeMap, BRouter, Mapzen');
-    const BL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', BB = [[40.6, .2], [42.52, 3.3]];
+    const BL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', BB = [[40.6, .2], [42.55, 3.335]];
     // The pictures are 1024 px for 512 on the page. Where a screen has three dots to a pixel, the next level is shown at half the size.
     const up = devicePixelRatio > 2 ? 1 : 0, size = {tileSize: 512 >> up, maxZoom: 15, bounds: BB};
     const Tl = L.TileLayer.extend({getTileUrl(c) { return !this.options.have || this.options.have.has(`${c.x}_${c.y}`) ? `map/tiles/${c.z + up}_${c.x}_${c.y}.webp` : BL; }});
@@ -502,7 +505,7 @@
   function still(e, r) {
     const w = e.clientWidth, h = e.clientHeight, key = `${w}x${h}`; if (!w || !h || e.dataset.k === key) return; e.dataset.k = key;
     r.m ??= merc(r.ll); r.mb ??= box(r.m); const [a, b, c, d] = r.mb, k = Math.min((w - 76) / (c - a), (h - 104) / (d - b), 256 * 2 ** 14), ox = (a + c) / 2 * k - w / 2, oy = (b + d) / 2 * k - h / 2 - 6;
-    const lim = merc([[42.52, .2], [40.6, 3.3]]), have = {12: new Set(W.z12), 13: new Set(W.z13)}; // level LZ: 2^(LZ-1) tiles of 1024 dots across the world; 12 and 13 exist only around the routes
+    const lim = merc([[42.55, .2], [40.6, 3.335]]), have = {12: new Set(W.z12), 13: new Set(W.z13)}; // level LZ: 2^(LZ-1) tiles of 1024 dots across the world; 12 and 13 exist only around the routes
     const pics = z => { const s = k / 2 ** (z - 1), n = 2 ** (z - 1), E = (v, x, y) => Math.max(Math.floor(x * n), Math.min(Math.floor(y * n), Math.floor(v / s))); let o = '', all = true; for (let x = E(ox, lim[0], lim[2]); x <= E(ox + w, lim[0], lim[2]); x++) for (let y = E(oy, lim[1], lim[3]); y <= E(oy + h, lim[1], lim[3]); y++) { if (z > 11 && !have[z].has(`${x}_${y}`)) { all = false; continue; } const l = Math.round(x * s - ox), u = Math.round(y * s - oy); o += `<img src="map/tiles/${z}_${x}_${y}.webp" alt="" decoding="async" style="left:${l}px;top:${u}px;width:${Math.round((x + 1) * s - ox) - l}px;height:${Math.round((y + 1) * s - oy) - u}px">`; } return [o, all]; };
     let lv = Math.max(8, Math.min(13, Math.ceil(Math.log2(k * Math.min(3, devicePixelRatio || 1) / 1280)) + 1)), ground = ''; for (; ; lv--) { const [o, all] = pics(lv); ground = o + ground; if (all || lv < 12) break; }
     const path = (m, i0 = 0, i1 = m.length / 2 - 1) => { let X, Y, o = ''; for (let i = i0; i <= i1; i++) { const x = m[2 * i] * k - ox, y = m[2 * i + 1] * k - oy; if (i > i0 && i < i1 && Math.abs(x - X) + Math.abs(y - Y) < 1.5) continue; o += `${i > i0 ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`; X = x; Y = y; } return o; };
