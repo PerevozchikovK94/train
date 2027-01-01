@@ -661,17 +661,18 @@ button.pg-week{width:100%;text-align:left;background:none;padding:2px 0;cursor:p
 .recap-note{font-size:13px;text-align:center}
 .recap-sports .chip[aria-pressed="false"]{opacity:.5}
 
-/* the map tab (map.js): the map sits edge to edge under the title, blue is ridden, ink is new, stone is fog */
-:root{--map-fog:#dad7cd}
-@media (prefers-color-scheme:dark){:root{--map-fog:#15181b}}
+/* the map tab (map.js): the map sits edge to edge under the title, blue is ridden, orange is new, grey is fog */
+/* done: ridden · new: gravel not ridden yet · road: paved · track: gravel nearby, thin. Kept apart in tests/map.test.mjs. */
+:root{--map-fog:#d3d6d1;--map-veil:#8d9490;--map-done:#2c669d;--map-new:#d9480f;--map-road:#191d1c;--map-track:#6b5526}
+@media (prefers-color-scheme:dark){:root{--map-fog:#15181b;--map-veil:#15181b;--map-done:#6fb0f0;--map-new:#ff8a4c;--map-road:#eeefeb;--map-track:#8f8a78}}
 .map-screen .seg{margin:0 0 14px}
 .map-box{position:relative;margin-inline:-20px}
 .map-slot{position:relative;height:clamp(300px,50svh,520px);background:var(--map-fog);z-index:0;isolation:isolate;overflow:hidden}
 .map-node{background:var(--map-fog);font-family:var(--font);outline-offset:-3px}
 .map-box .map-fog{position:absolute;left:12px;top:12px;z-index:1;background:var(--bg)}
 .map-box .map-fog[aria-pressed="true"]{background:var(--ink)}
-.map-node .leaflet-tile-pane{filter:grayscale(.75) brightness(1.06)}
-.map-node .leaflet-fog-pane{opacity:.8}.map-node.one .leaflet-heat-pane{opacity:.35}
+.map-node .leaflet-tile-pane{filter:saturate(1.8)}
+.map-node .leaflet-fog-pane{opacity:.38}.map-node.one .leaflet-heat-pane{opacity:.35}
 .map-node .leaflet-container,.map-node.leaflet-container{font:400 14px/1.35 var(--font);color:var(--ink)}
 .map-node .leaflet-bar{border:0;border-radius:0;box-shadow:0 0 0 1px var(--edge)}
 .map-node.leaflet-touch .leaflet-bar a,.map-node .leaflet-bar a{width:44px;height:44px;line-height:42px;font-size:22px;font-weight:400;border-radius:0;background:var(--bg);color:var(--ink);border-color:var(--line)}
@@ -698,12 +699,12 @@ button.pg-week{width:100%;text-align:left;background:none;padding:2px 0;cursor:p
 .map-row{align-items:flex-start}.map-row .v b.muted,.map-com .v b.muted{font-weight:400}
 .map-what{font-size:16px;line-height:1.45;padding:18px 0}
 .map-plan{border-top:1px solid var(--line)}.evlist.map-plan li span:first-child{min-width:48px;color:var(--ink);font-weight:500}.map-plan small{display:block;font-size:14px;color:var(--muted)}
-.map-prof{display:block;width:100%;height:120px;border-bottom:1px solid var(--edge);touch-action:pan-y}.map-prof .g{fill:var(--ink)}.map-prof .a{fill:var(--walk)}.map-prof line{stroke:var(--bike);stroke-width:2}
+.map-prof{display:block;width:100%;height:120px;border-bottom:1px solid var(--edge);touch-action:pan-y}.map-prof .g{fill:var(--map-new)}.map-prof .a{fill:var(--map-road)}.map-prof line{stroke:var(--map-done);stroke-width:2}
 .map-screen .hint{padding-bottom:14px}.map-screen .map-note{padding:8px 0 0}
-.map-bar{display:block;height:6px;margin:8px 0 6px;background:var(--fill);overflow:hidden}.map-bar i{display:block;height:100%;background:var(--bike)}
+.map-bar{display:block;height:6px;margin:8px 0 6px;background:var(--fill);overflow:hidden}.map-bar i{display:block;height:100%;background:var(--map-done)}
 a.nudge{text-decoration:none}.map-src{margin-top:28px}.map-src>summary{min-height:44px;display:flex;align-items:center;gap:4px}
 .map-key+.pg-tiles,.map-main>.pg-tiles{margin-top:18px}
-@media (prefers-color-scheme:dark){.map-node .leaflet-tile-pane{filter:brightness(.5) grayscale(.6)}}
+@media (prefers-color-scheme:dark){.map-node .leaflet-tile-pane{filter:brightness(.5) saturate(3)}.map-node .leaflet-fog-pane{opacity:.45}}
 @media (min-width:1000px){
 .map-screen{max-width:1180px}
 .map-cols{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:0 40px;align-items:start}

@@ -197,8 +197,8 @@
   const kinds = () => seg('map-kind', [['g', t('Гравий', 'Gravel')], ['r', t('Шоссе', 'Road')], ['x', t('Открытия', 'Opened')]], S.kind, t('Раздел', 'Section'));
   const slot = () => `<div class="map-box"><div id="mapSlot" class="map-slot"></div><button class="chip map-fog" data-a="map-fog" aria-pressed="${!!S.fog}">${t('Туман', 'Fog')}</button></div><p class="map-key" id="mapKey">${legend()}</p>`;
   function legend() {
-    const i = (c, n) => `<span><i style="background:${c}"></i>${n}</span>`, near = V?.map.getZoom() >= 10.5 ? i('var(--hike)', t('грунт рядом', 'gravel nearby')) : '';
-    return i('var(--bike)', t('открыто', 'ridden')) + (sel?.k === 'g' ? i('var(--ink)', t('грунт', 'gravel')) + i('var(--walk)', t('асфальт', 'paved')) : S.kind === 'x' && !sel ? '' : i('var(--ink)', t('новое', 'new'))) + near;
+    const i = (c, n) => `<span><i style="background:${c}"></i>${n}</span>`, near = V?.map.getZoom() >= 10.5 ? i('var(--map-track)', t('грунт рядом', 'gravel nearby')) : '';
+    return i('var(--map-done)', t('открыто', 'ridden')) + (sel?.k === 'g' ? i('var(--map-new)', t('грунт', 'gravel')) + i('var(--map-road)', t('асфальт', 'paved')) : S.kind === 'x' && !sel ? '' : i('var(--map-new)', t('новое', 'new'))) + near;
   }
   function trainsStatus() {
     const at = live.days?.[D().iso]?.at;
@@ -281,7 +281,7 @@
   async function load() {
     stage = 'load';
     try {
-      const [a, w, tt, pp] = await Promise.all([J('routes.json'), J('world.json'), J('trains.json'), J('places.json'), window.L?.map ? 0 : tag('script', {src: 'map/leaflet.js?v=86'}), tag('link', {rel: 'stylesheet', href: 'map/leaflet.css?v=86'})]);
+      const [a, w, tt, pp] = await Promise.all([J('routes.json'), J('world.json'), J('trains.json'), J('places.json'), window.L?.map ? 0 : tag('script', {src: 'map/leaflet.js?v=87'}), tag('link', {rel: 'stylesheet', href: 'map/leaflet.css?v=87'})]);
       W = w; T = tt; places = pp; for (const c of W.com) c.ll = c.p.map(s => dec(s, 2));
       R = a.map(r => { r.ll = dec(r.line, 2); r.ev = dec(r.el, 1); let d = 0; r.dd = r.ll.map((c, i) => { if (i) d += dist(r.ll[i - 1], c); return d; }); const f = r.km / d; r.dd = r.dd.map(x => x * f); return r; });
       const w0 = weekend().w; if (w0 === 6 || w0 === 0) S.day = w0 ? 'sat' : 'sun';
@@ -307,10 +307,17 @@
     const map = L.map(node, {zoomControl: false, fadeAnimation: false, minZoom: 7.5, maxZoom: 15, zoomSnap: .5, maxBounds: [[40.5, -.1], [42.8, 3.6]]}).setView([41.6, 2.05], 8.5);
     L.control.zoom({position: 'topright', zoomInTitle: t('Ближе', 'Zoom in'), zoomOutTitle: t('Дальше', 'Zoom out')}).addTo(map); map.attributionControl.setPrefix('').addAttribution('© OpenStreetMap, OpenMapTiles, OpenFreeMap, BRouter, Mapzen');
     const BL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', BB = [[40.72, .2], [42.52, 3.28]], z12 = new Set(W.z12);
-    const Tl = L.TileLayer.extend({getTileUrl(c) { return !this.options.have || this.options.have.has(`${c.x}_${c.y}`) ? `map/tiles/${c.z}_${c.x}_${c.y}.webp` : BL; }});
-    new Tl('', {tileSize: 512, minZoom: 7, minNativeZoom: 8, maxNativeZoom: 11, maxZoom: 15, bounds: BB}).addTo(map); new Tl('', {tileSize: 512, minZoom: 12, maxNativeZoom: 12, maxZoom: 15, bounds: BB, have: z12}).addTo(map);
+    // The pictures are 1024 px for 512 on the page. Where a screen has three dots to a pixel, the next level is shown at half the size.
+    const up = devicePixelRatio > 2 ? 1 : 0, size = {tileSize: 512 >> up, maxZoom: 15, bounds: BB};
+    const Tl = L.TileLayer.extend({getTileUrl(c) { return !this.options.have || this.options.have.has(`${c.x}_${c.y}`) ? `map/tiles/${c.z + up}_${c.x}_${c.y}.webp` : BL; }});
+    new Tl('', {...size, minZoom: 7, minNativeZoom: 8 - up, maxNativeZoom: 11 - up}).addTo(map); new Tl('', {...size, minZoom: 12 - up, maxNativeZoom: 12 - up, have: z12}).addTo(map);
     [['fog', 405], ['net', 407], ['case', 408], ['heat', 410], ['com', 415], ['rt', 420], ['sel', 430], ['town', 440]].forEach(([n, z]) => { const p = map.createPane(n); p.style.zIndex = z; if (['fog', 'net', 'case', 'heat'].includes(n)) p.style.pointerEvents = 'none'; });
-    const Cv = n => L.canvas({pane: n, padding: .3, tolerance: n === 'rt' ? 10 : 0}), kr = Cv('case'), hr = Cv('heat'), rr = Cv('rt'), sr = Cv('sel'), cmr = L.svg({pane: 'com'}), lay = () => L.layerGroup().addTo(map), heatG = lay(), rtG = lay(), selG = lay(), pillG = lay(), townG = lay(), comG = lay();
+    // Leaflet draws lines at 2 dots to a pixel at most; this is its own _update with the screen's real number.
+    const Fine = L.Canvas.extend({_update() {
+      if (this._map._animatingZoom && this._bounds) return; L.Renderer.prototype._update.call(this);
+      const b = this._bounds, c = this._container, s = b.getSize(), m = Math.min(3, Math.max(1, devicePixelRatio || 1)); L.DomUtil.setPosition(c, b.min);
+      c.width = m * s.x; c.height = m * s.y; c.style.width = s.x + 'px'; c.style.height = s.y + 'px'; this._ctx.scale(m, m); this._ctx.translate(-b.min.x, -b.min.y); this.fire('update');
+    }}), Cv = n => new Fine({pane: n, padding: .3, tolerance: n === 'rt' ? 10 : 0}), kr = Cv('case'), hr = Cv('heat'), rr = Cv('rt'), sr = Cv('sel'), cmr = L.svg({pane: 'com'}), lay = () => L.layerGroup().addTo(map), heatG = lay(), rtG = lay(), selG = lay(), pillG = lay(), townG = lay(), comG = lay();
     const cx = document.createElement('canvas').getContext('2d'), FONT = '"Golos",sans-serif';
     // Squares painted by hand; coordinates are mercator × 256 × 2^zoom. `res` below 1: a coarse picture stretched, which is what fog needs.
     const Sq = L.GridLayer.extend({createTile(c, done) {
@@ -321,14 +328,14 @@
     }});
     const mpx = z => 156543 * Math.cos(41.6 * Math.PI / 180) / 2 ** z;
     const fog = new Sq({pane: 'fog', res: .25, tileSize: 512, minZoom: 7, maxZoom: 15, bounds: [[40.4, -.3], [43, 3.8]], paint({g, s, see, line, c, e, done}) {
-      g.fillStyle = css('--map-fog') || '#dad7cd'; g.fillRect(0, 0, s, s); const w = Math.max(9, 1100 / mpx(c.z)), P = w * 2, near = rides.filter(r => see(r.b, P)); g.globalCompositeOperation = 'destination-out';
+      g.fillStyle = css('--map-veil') || '#8d9490'; g.fillRect(0, 0, s, s); const w = Math.max(9, 1100 / mpx(c.z)), P = w * 2, near = rides.filter(r => see(r.b, P)); g.globalCompositeOperation = 'destination-out';
       for (const f of [2, 1.85, 1.7, 1.55, 1.4, 1.25, 1.1, .95]) { g.lineWidth = w * f; g.strokeStyle = `rgba(0,0,0,${f < 1 ? 1 : .26})`; g.beginPath(); for (const r of near) line(r.m, w / 4); g.stroke(); }
       if (sel) { sel.m ??= merc(sel.ll); sel.mb ??= box(sel.m); if (see(sel.mb, P)) { g.strokeStyle = 'rgba(0,0,0,.16)'; for (let f = 1.7; f > .8; f -= .15) { g.lineWidth = w * f; g.beginPath(); line(sel.m, w / 4); g.stroke(); } } }
       setTimeout(() => done(null, e), 0);
     }});
     new Sq({pane: 'net', tileSize: 512, minZoom: 10.5, maxZoom: 15, paint({g, see, line, c, e, done}) {
       const u = 512 / (256 * 2 ** c.z) * 1024, a = c.x * u, b = c.y * u, ks = []; for (let x = Math.floor(a - .25); x <= Math.floor(a + u + .25); x++) for (let y = Math.floor(b - .25); y <= Math.floor(b + u + .25); y++) if (W.net.includes(`${x}_${y}`)) ks.push(`${x}_${y}`);
-      Promise.all(ks.map(net)).then(all => { g.lineWidth = c.z > 12 ? 2 : c.z > 11 ? 1.5 : 1; g.strokeStyle = css('--hike'); g.globalAlpha = c.z > 11 ? .95 : .8; g.beginPath(); for (const one of all) for (const l of one) if (see(l.b, 4)) line(l.m); g.stroke(); done(null, e); }).catch(() => done(null, e));
+      Promise.all(ks.map(net)).then(all => { g.lineWidth = c.z > 12 ? 2 : c.z > 11 ? 1.5 : 1; g.strokeStyle = css('--map-track'); g.globalAlpha = c.z > 11 ? .7 : .5; g.beginPath(); for (const one of all) for (const l of one) if (see(l.b, 4)) line(l.m); g.stroke(); done(null, e); }).catch(() => done(null, e));
     }}).addTo(map);
     const still = () => window.matchMedia?.('(prefers-reduced-motion:reduce)').matches, bounds = r => L.latLngBounds(r.ll);
     function fit(r = sel) {
@@ -336,7 +343,7 @@
       let a = r ? [r] : shown(); if (!r && a.length > 8) { const q = a.filter(x => med(x) <= (innerWidth < 760 ? 60 : 100)); if (q.length) a = q; }
       if (a.length) map.fitBounds(a.map(bounds).reduce((x, y) => x.extend(y)), {paddingTopLeft: [34, 62], paddingBottomRight: [34, 30], animate: !still()});
     }
-    function paintRides() { heatG.clearLayers(); const c = css('--bike'); for (const r of rides) { L.polyline(r.P, {renderer: hr, pane: 'heat', color: c, weight: 2.5, opacity: .95, interactive: false}).addTo(heatG); } }
+    function paintRides() { heatG.clearLayers(); const c = css('--map-done'); for (const r of rides) { L.polyline(r.P, {renderer: hr, pane: 'heat', color: c, weight: 2.5, opacity: .95, interactive: false}).addTo(heatG); } }
     const labels = () => pillG.getLayers().map(m => m.getElement()?.firstChild).filter(Boolean);
     function thin() { const k = [node.querySelector('.leaflet-control-zoom'), $('.map-fog')].filter(Boolean).map(e => e.getBoundingClientRect()); for (const m of pillG.getLayers().sort((a, b) => b.options.zIndexOffset - a.options.zIndexOffset)) { const e = m.getElement()?.firstChild; if (!e) continue; e.style.display = ''; const b = e.getBoundingClientRect(); if (!sel && k.some(q => b.left < q.right + 3 && b.right + 3 > q.left && b.top < q.bottom + 2 && b.bottom + 2 > q.top)) e.style.display = 'none'; else k.push(b); } }
     function towns() {
@@ -347,11 +354,11 @@
     function world() {
       comG.clearLayers(); if (S.kind !== 'x' || sel) return; const z = map.getZoom(), ink = css('--ink'), bx = [];
       for (const c of [...W.com].sort((a, b) => kmOf(b) - kmOf(a) || b.km - a.km)) {
-        const a = com === c; L.polygon(c.ll, {renderer: cmr, pane: 'com', color: ink, weight: a ? 2 : .75, opacity: a ? 1 : .35, fillColor: css('--bike'), fillOpacity: a ? .08 : .001}).on('click', e => { L.DomEvent.stop(e); pickCom(c); }).addTo(comG);
+        const a = com === c; L.polygon(c.ll, {renderer: cmr, pane: 'com', color: ink, weight: a ? 2 : .75, opacity: a ? 1 : .35, fillColor: css('--map-done'), fillOpacity: a ? .08 : .001}).on('click', e => { L.DomEvent.stop(e); pickCom(c); }).addTo(comG);
         if (z >= 10.5) continue; const p = L.latLngBounds(c.ll.reduce((x, y) => y.length > x.length ? y : x)).getCenter(), k = kmOf(c); cx.font = `500 13px ${FONT}`; const q = map.latLngToLayerPoint(p), w = cx.measureText(c.n).width / 2 + 4, h = k >= 1 ? 17 : 9, r = [q.x - w, q.y - h, q.x + w, q.y + h]; if (bx.some(v => r[0] < v[2] && r[2] > v[0] && r[1] < v[3] && r[3] > v[1])) continue; bx.push(r);
         L.marker(p, {pane: 'town', interactive: false, keyboard: false, icon: L.divIcon({className: '', iconSize: [0, 0], html: `<div class="map-town">${esc(c.n)}${k >= 1 ? `<b>${num(k)} ${KM()}</b>` : ''}</div>`})}).addTo(comG);
       }
-      for (const s of W.st) L.circleMarker([s.la, s.lo], {renderer: sr, pane: 'sel', radius: z < 8.5 ? 2.5 : z < 9.5 ? 3.5 : 6, color: s.on ? css('--bg') : ink, weight: 1.25, fillColor: s.on ? css('--bike') : css('--bg'), fillOpacity: 1}).bindTooltip(`${esc(s.n)}, ${dur(s.t)}`).on('click', e => { L.DomEvent.stop(e); stop(s); }).addTo(comG);
+      for (const s of W.st) L.circleMarker([s.la, s.lo], {renderer: sr, pane: 'sel', radius: z < 8.5 ? 2.5 : z < 9.5 ? 3.5 : 6, color: s.on ? css('--bg') : ink, weight: 1.25, fillColor: s.on ? css('--map-done') : css('--bg'), fillOpacity: 1}).bindTooltip(`${esc(s.n)}, ${dur(s.t)}`).on('click', e => { L.DomEvent.stop(e); stop(s); }).addTo(comG);
     }
     function stop(s) {
       const rs = R.filter(r => dist(r.ll[0], [s.la, s.lo]) < 1).slice(0, 5), e = document.createElement('div'); e.className = 'map-pop';
@@ -359,19 +366,19 @@
       for (const b of e.querySelectorAll('button')) b.onclick = () => { map.closePopup(); openRoute(R.find(r => r.id === b.dataset.id)); }; L.popup({maxWidth: 260, closeButton: false}).setLatLng([s.la, s.lo]).setContent(e).openOn(map);
     }
     function paint() {
-      rtG.clearLayers(); pillG.clearLayers(); selG.clearLayers(); node.classList.toggle('one', !!sel); S.fog ? fog.addTo(map) : fog.remove(); const ink = css('--ink'), bg = css('--bg'), bike = css('--bike'), gray = css('--walk');
+      rtG.clearLayers(); pillG.clearLayers(); selG.clearLayers(); node.classList.toggle('one', !!sel); S.fog ? fog.addTo(map) : fog.remove(); const ink = css('--ink'), bg = css('--bg'), bike = css('--map-done'), fresh = css('--map-new'), road = css('--map-road');
       if (S.kind !== 'x' || sel) {
         const list = shown();
         for (const r of list) { if (r === sel) continue; const o = {renderer: rr, pane: 'rt', opacity: sel ? .25 : 1};
           if (!sel) L.polyline(r.ll, {renderer: kr, pane: 'case', interactive: false, color: bg, weight: 6, opacity: .9}).addTo(rtG);
-          parts(r.on, r.ll, (a, v) => L.polyline(a, {...o, interactive: false, color: v ? bike : ink, weight: 2.75}).addTo(rtG));
+          parts(r.on, r.ll, (a, v) => L.polyline(a, {...o, interactive: false, color: v ? bike : fresh, weight: 2.75}).addTo(rtG));
           L.polyline(r.ll, {...o, opacity: 0, weight: 12}).on('click', e => { L.DomEvent.stop(e); openRoute(r); }).bindTooltip(esc(r.t), {sticky: true}).addTo(rtG); }
         const by = {}; for (const r of sel ? [sel] : list) if (r.s) (by[r.s] ??= []).push(r);
         for (const [n, a] of Object.entries(by)) L.marker(a[0].ll[0], {icon: L.divIcon({className: '', iconSize: [0, 0], html: `<div class="map-pill${station === n ? ' on' : ''}">${esc(n)} <span>${dur(med(a[0]))}</span></div>`}), keyboard: true, title: t(`Маршруты от ${n}`, `Routes from ${n}`), zIndexOffset: -Math.round(med(a[0]))}).on('click', () => { if (sel) return; station = station === n ? null : n; A.render(); fit(); }).addTo(pillG);
       }
       if (sel) {
         const r = sel, v = []; let i = 0, u = r.u0; for (const n of r.ur) { for (let k = 0; k < n; k++) v[i++] = u || r.k === 'r' ? 1 : 0; u = 1 - u; }
-        L.polyline(r.ll, {renderer: kr, pane: 'case', color: bg, weight: 9, interactive: false}).addTo(selG); parts(r.ll.map((_, i) => r.on[i] ? 2 : v[i]), r.ll, (a, c) => L.polyline(a, {renderer: sr, pane: 'sel', color: c === 2 ? bike : c ? ink : gray, weight: 4, interactive: false}).addTo(selG));
+        L.polyline(r.ll, {renderer: kr, pane: 'case', color: bg, weight: 9, interactive: false}).addTo(selG); parts(r.ll.map((_, i) => r.on[i] ? 2 : v[i]), r.ll, (a, c) => L.polyline(a, {renderer: sr, pane: 'sel', color: c === 2 ? bike : c ? fresh : road, weight: 4, interactive: false}).addTo(selG));
         const end = (c, f) => L.circleMarker(c, {renderer: sr, pane: 'sel', radius: 6, color: ink, weight: 2.5, fillColor: f, fillOpacity: 1, interactive: false}).addTo(selG); end(r.ll[0], bg); end(r.ll.at(-1), ink);
       }
       world(); thin(); towns(); const k = $('#mapKey'); if (k) k.innerHTML = legend();
