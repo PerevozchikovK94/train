@@ -73,7 +73,7 @@
   async function start() {
     const run = ++R.run; stop(); R.film = null; R.file = null; R.stage = 'load'; paint();
     try {
-      await Promise.all([script('film/film.js?v=92', 'TrainFilm'), script('film/jersey.js?v=92', 'TrainJersey')]);
+      await Promise.all([script('film/film.js?v=93', 'TrainFilm'), script('film/jersey.js?v=93', 'TrainJersey')]);
       const acts = R.acts || await loadTracks(run);
       if (run !== R.run) return; // closed halfway: only a complete list is kept, or the next film would be made of a part of the year
       R.acts = acts;

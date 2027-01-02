@@ -318,7 +318,7 @@
   async function load() {
     stage = 'load';
     try {
-      const [a, w, tt, pp] = await Promise.all([routes(), J('world.json'), J('trains.json'), J('places.json'), window.L?.map ? 0 : tag('script', {src: 'map/leaflet.js?v=92'}), tag('link', {rel: 'stylesheet', href: 'map/leaflet.css?v=92'})]);
+      const [a, w, tt, pp] = await Promise.all([routes(), J('world.json'), J('trains.json'), J('places.json'), window.L?.map ? 0 : tag('script', {src: 'map/leaflet.js?v=93'}), tag('link', {rel: 'stylesheet', href: 'map/leaflet.css?v=93'})]);
       W = w; T = tt; places = pp; for (const c of W.com) c.ll = c.p.map(s => dec(s, 2));
       R = a.map(r => { r.ll = dec(r.line, 2); r.ev = dec(r.el, 1); let d = 0; r.dd = r.ll.map((c, i) => { if (i) d += dist(r.ll[i - 1], c); return d; }); const f = r.km / d; r.dd = r.dd.map(x => x * f); return r; });
       const w0 = weekend().w; if (w0 === 6 || w0 === 0) S.day = w0 ? 'sat' : 'sun'; else if (S.day !== 'sun') S.day = 'sat';
